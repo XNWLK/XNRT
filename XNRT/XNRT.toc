@@ -1,0 +1,27 @@
+## Interface: 16001
+## Title: XNRT
+## Notes: Raid leading: rosters and sorted raid groups, assignments everyone sees, raid logs with boss kills, clear times, loot and attendance, history for the whole raid. Type /xnrt
+## Author: Xn
+## Version: 0.1.0
+## SavedVariables: XNRTDB
+## IconTexture: Interface\Icons\Achievement_Boss_Onyxia
+
+Init.lua
+Serialize.lua
+Comm.lua
+Team.lua
+Sync.lua
+Roster.lua
+Signups.lua
+Assign.lua
+Warlock.lua
+Log.lua
+Checks.lua
+Tools.lua
+UIKit.lua
+UI.lua
+UIRoster.lua
+UIAssign.lua
+UILog.lua
+UITools.lua
+UITeam.lua

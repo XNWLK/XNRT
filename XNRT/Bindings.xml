@@ -1,0 +1,11 @@
+<Bindings>
+  <Binding name="XNRT_TOGGLE" header="XNRT" category="ADDONS">
+    XNRT_Toggle()
+  </Binding>
+  <Binding name="XNRT_MARK" category="ADDONS" runOnUp="true">
+    XNRT_MarkKey(keystate == "down")
+  </Binding>
+  <Binding name="XNRT_SUMMON" category="ADDONS">
+    XNRT_AskSummon()
+  </Binding>
+</Bindings>

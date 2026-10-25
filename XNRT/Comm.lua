@@ -1,0 +1,178 @@
+-- Addon messages between XNRT users in the same group: chunks of at most 255 bytes, a send queue that slows down when
+-- the game throttles, and holds everything while the game blocks addon messages (boss fights).
+-- Only the group channels (RAID / PARTY) and whispers to group members are used - never guild or public channels.
+local ADDON, X = ...
+
+local PREFIX = "XNRT"
+local MAX = 255
+local HEADER = 8 -- "S" / "F" / "M" / "L" + up to 6 id characters + ":"
+X.COMM_PREFIX = PREFIX
+
+local queue = {}       -- {prio, channel, target, text}
+local sendId = 0
+local nextSendAt = 0
+local interval = 0.25  -- seconds between messages; grows when the game throttles
+local held = false     -- the game refuses addon messages right now
+local ticking = false
+X.commStats = {sent = 0, received = 0, held = 0, throttled = 0}
+
+local function b36(n)
+	local digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+	local s = ""
+	repeat
+		local d = n % 36
+		s = digits:sub(d + 1, d + 1) .. s
+		n = math.floor(n / 36)
+	until n == 0
+	return s
+end
+
+function X.GroupChannel()
+	if IsInRaid() then return "RAID" end
+	if IsInGroup() then return "PARTY" end
+	return nil
+end
+
+local function restricted()
+	if C_ChatInfo.AreOutgoingAddonChatMessagesRestricted then
+		local ok, r = pcall(C_ChatInfo.AreOutgoingAddonChatMessagesRestricted)
+		if ok and r == true then return true end
+	end
+	return false
+end
+
+local pump
+local function schedule(delay)
+	if ticking then return end
+	ticking = true
+	C_Timer.After(delay, function() ticking = false pump() end)
+end
+
+pump = function()
+	if #queue == 0 then return end
+	if restricted() then
+		if not held then held = true X.commStats.held = X.commStats.held + 1 X.Debug("messages held: the game blocks addon messages right now") end
+		schedule(2)
+		return
+	end
+	held = false
+	local now = GetTime()
+	if now < nextSendAt then schedule(nextSendAt - now) return end
+	local item = table.remove(queue, 1)
+	local channel = item.channel
+	if channel ~= "WHISPER" then channel = X.GroupChannel() end -- the group may have changed while it waited
+	if not channel then queue = {} return end
+	local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, item.text, channel, item.target)
+	if not ok then
+		X.Debug("send failed: " .. tostring(result))
+	elseif result == 3 or result == 8 then -- AddonMessageThrottle / ChannelThrottle
+		X.commStats.throttled = X.commStats.throttled + 1
+		table.insert(queue, 1, item)
+		interval = math.min(1.5, interval * 1.5)
+		nextSendAt = now + 1
+	elseif result == 11 then -- AddOnMessageLockdown
+		table.insert(queue, 1, item)
+		held = true
+		schedule(2)
+		return
+	else
+		X.commStats.sent = X.commStats.sent + 1
+		interval = math.max(0.25, interval * 0.95)
+		nextSendAt = now + interval
+	end
+	if #queue > 0 then schedule(math.max(0, nextSendAt - GetTime())) end
+end
+
+-- sends a table to the group (channel nil) or to one player (target = "Name-Realm"); prio 1 = first, 3 = last
+function X.Send(msg, target, prio)
+	local channel = target and "WHISPER" or X.GroupChannel()
+	if not channel then return false end
+	local text = X.Ser(msg)
+	sendId = (sendId + 1) % 2000000000
+	local id = b36(sendId)
+	local room = MAX - HEADER
+	local parts = {}
+	local i = 1
+	while i <= #text do
+		parts[#parts + 1] = text:sub(i, i + room - 1)
+		i = i + room
+	end
+	if #parts == 0 then parts[1] = "" end
+	prio = prio or 2
+	-- after the last item of the same or a higher priority
+	local pos = #queue + 1
+	for q = 1, #queue do
+		if queue[q].prio > prio then pos = q break end
+	end
+	local whisperTo = target and X.Short(target) or nil
+	for p = 1, #parts do
+		local flag = (#parts == 1 and "S") or (p == 1 and "F") or (p == #parts and "L") or "M"
+		table.insert(queue, pos, {prio = prio, channel = channel, target = whisperTo, text = flag .. id .. ":" .. parts[p]})
+		pos = pos + 1
+	end
+	pump()
+	return true
+end
+
+function X.CommQueued()
+	return #queue
+end
+-- the game refuses addon messages right now (boss fight)
+function X.CommBlocked()
+	return held or restricted()
+end
+
+-- [[ receiving ]]
+local partial = {} -- [sender .. id] = {parts, time}
+X.commHandlers = {}
+
+local function deliver(text, sender, channel)
+	local msg = X.Deser(text)
+	if type(msg) ~= "table" or type(msg.k) ~= "string" then return end
+	X.commStats.received = X.commStats.received + 1
+	local fn = X.commHandlers[msg.k]
+	if fn then
+		local ok, err = pcall(fn, msg, sender, channel)
+		if not ok then X.OnError(err) end
+	end
+end
+
+X.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
+	if prefix ~= PREFIX then return end
+	if X.IsSecret(text) or X.IsSecret(sender) then return end
+	sender = X.Full(sender)
+	if not sender or sender == X.Me() then return end
+	local flag, id, body = text:match("^([SFML])([0-9a-z]+):(.*)$")
+	if not flag then return end
+	local key = sender .. "/" .. id
+	if flag == "S" then
+		deliver(body, sender, channel)
+	elseif flag == "F" then
+		partial[key] = {body, t = GetTime()}
+	else
+		local p = partial[key]
+		if not p then return end
+		p[#p + 1] = body
+		p.t = GetTime()
+		if flag == "L" then
+			partial[key] = nil
+			deliver(table.concat(p), sender, channel)
+		end
+	end
+end)
+
+-- forget half-received messages after a minute
+C_Timer.NewTicker(30, function()
+	local now = GetTime()
+	for key, p in pairs(partial) do
+		if now - p.t > 60 then partial[key] = nil end
+	end
+end)
+
+X.On("ADDON_RESTRICTION_STATE_CHANGED", function() schedule(1) end)
+X.On("ENCOUNTER_END", function() schedule(2) end)
+X.On("PLAYER_REGEN_ENABLED", function() schedule(1) end)
+
+X.On("PLAYER_LOGIN", function()
+	if C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(PREFIX) end
+end)
