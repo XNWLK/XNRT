@@ -170,20 +170,18 @@ local function refresh()
 			table.insert(items, 1, {text = "|cff33ff33" .. ok .. " have everything|r  |cff999999(" .. date("%H:%M", X.Now() - math.floor(GetTime() - res.t)) .. ")|r"})
 		end
 		c.buffList:SetItems(items, "Press Buff check (outside combat): flask, food and the class buffs your raid can give.")
+		-- one line per item: who has how many, then who has none
 		local list = X.ConsumableList()
 		local rows = {}
-		local header = {}
-		for _, item in ipairs(list) do header[#header + 1] = item end
-		rows[#rows + 1] = {text = "|cff999999" .. table.concat(header, " | ") .. "|r"}
 		local names = X.Keys(X.consumables)
-		for _, n in ipairs(names) do
-			local counts = X.consumables[n].counts
-			local cells = {}
-			for _, item in ipairs(list) do
-				local v = counts[item] or 0
-				cells[#cells + 1] = (v == 0 and "|cffff7777" or "|cffffffff") .. v .. "|r"
+		for _, item in ipairs(list) do
+			local have, none = {}, {}
+			for _, n in ipairs(names) do
+				local v = X.consumables[n].counts[item] or 0
+				if v > 0 then have[#have + 1] = X.ColorName(n, X.ClassOf(n)) .. " |cffffffff" .. v .. "|r" else none[#none + 1] = X.Short(n) end
 			end
-			rows[#rows + 1] = {text = X.ColorName(n, X.ClassOf(n)) .. "  " .. table.concat(cells, "  ")}
+			rows[#rows + 1] = {text = "|cffffd100" .. item .. "|r"}
+			rows[#rows + 1] = {text = "   " .. (#have > 0 and table.concat(have, ", ") or "|cff777777nobody|r") .. (#none > 0 and ("   |cffff7777none: " .. table.concat(none, ", ") .. "|r") or "")}
 		end
 		c.consList:SetItems(#names > 0 and rows or {}, "Everyone with XNRT counts these in their bags and answers.")
 	elseif sub == "raid" then

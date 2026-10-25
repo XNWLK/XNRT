@@ -6,7 +6,7 @@ local K = {}
 X.K = K
 
 local WHITE = "Interface\\Buttons\\WHITE8x8"
-K.colors = {bg = {0.06, 0.06, 0.08, 0.96}, panel = {0.11, 0.11, 0.14, 0.95}, edge = {0.3, 0.27, 0.4, 1},
+K.colors = {bg = {0.06, 0.06, 0.08, 1}, panel = {0.11, 0.11, 0.14, 0.95}, edge = {0.3, 0.27, 0.4, 1},
 	accent = {0.56, 0.42, 1}, row = {1, 1, 1, 0.04}, rowHi = {0.56, 0.42, 1, 0.25}, sel = {0.56, 0.42, 1, 0.45}}
 
 function K.Backdrop(f, bg, edge)

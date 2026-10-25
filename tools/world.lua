@@ -168,6 +168,7 @@ local SOURCES = {}
 function W.source(file, text) SOURCES[file] = text end
 
 local Frame = {}
+W.Frame = Frame -- tools/render.lua (the browser preview) adds drawing to the frames
 local function noop() end
 local frameId = 0
 

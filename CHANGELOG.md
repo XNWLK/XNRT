@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.1
+
+- Roster: the button row no longer overlaps ("Class order" sat on top of the layout buttons).
+- The window's background is solid, so frames behind it no longer show through.
+- Assignments: long boss names stay on one line; only leaders and officers see "Post to raid chat".
+- Fight reports: the tabs read Damage, Healing, Interrupts, Dispels, Avoidable dmg, Damage taken, Deaths.
+- History opens on the first player in the Players view.
+- Consumables: one line per item - who has how many, and who has none.
+
 ## v0.1.0
 
 The first version.

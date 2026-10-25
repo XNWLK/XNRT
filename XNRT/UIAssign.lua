@@ -74,6 +74,8 @@ local function build(panel)
 	local mx = 214
 	P.title = K.Label(P, "", "GameFontNormalLarge")
 	P.title:SetPoint("TOPLEFT", mx, -2)
+	P.title:SetWidth(300)
+	P.title:SetWordWrap(false)
 	P.upBtn = K.Button(P, "Make this up next", 130, 22, function()
 		local raid = currentRaid()
 		if raid and pageKey then X.SetUpNext(team(), raid.key, pageKey) end
@@ -177,6 +179,7 @@ local function refresh()
 	end
 	P.title:SetText(pageName(raid, pageKey))
 	P.upBtn:SetShown(editing)
+	P.postBtn:SetShown(editing)
 	P.copyBtn:SetShown(editing)
 	P.addRow:SetShown(editing)
 	local a = X.Assignment(t, raid.key, pageKey)

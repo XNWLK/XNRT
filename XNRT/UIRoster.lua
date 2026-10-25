@@ -199,7 +199,7 @@ local function build(panel)
 	end)
 	P.delBtn:SetPoint("LEFT", P.newBtn, "RIGHT", 6, 0)
 	P.orderBtn = K.Button(P, "Class order", 90, 22, function(self) openClassOrder(self) end)
-	P.orderBtn:SetPoint("TOPRIGHT", P, "TOPRIGHT", -250, 0)
+	P.orderBtn:SetPoint("LEFT", P.delBtn, "RIGHT", 6, 0)
 
 	-- groups
 	P.boxes = {}
@@ -339,6 +339,11 @@ local function refresh()
 	P.viewBtn:SetText(view == "raid" and "View: the raid now" or ("Layout: " .. view))
 	P.applyBtn:SetShown(view ~= "raid" and edit)
 	P.delBtn:SetShown(view ~= "raid" and edit)
+	-- the row of buttons closes up around the ones that are hidden
+	P.saveBtn:ClearAllPoints()
+	P.saveBtn:SetPoint("LEFT", (view ~= "raid" and edit) and P.applyBtn or (edit and P.sortBtn or P.viewBtn), "RIGHT", 6, 0)
+	P.orderBtn:ClearAllPoints()
+	P.orderBtn:SetPoint("LEFT", (view ~= "raid" and edit) and P.delBtn or (edit and P.newBtn or P.viewBtn), "RIGHT", 6, 0)
 	for _, b in ipairs({P.sortBtn, P.saveBtn, P.newBtn}) do b:SetShown(edit) end
 	-- groups
 	local groups = groupsShown()

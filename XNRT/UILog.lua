@@ -23,7 +23,7 @@ local function buildReport(view)
 	for _, m in ipairs(METRIC_ORDER) do
 		local b = K.Flat(r, 96, 20)
 		b:SetPoint("TOPLEFT", x, -30)
-		b:SetLabel(METRIC_NAMES[m]:gsub(" taken", ""))
+		b:SetLabel(m == "av" and "Avoidable dmg" or METRIC_NAMES[m])
 		b:SetScript("OnClick", function() r.metric = m r:Draw() end)
 		r.tabs[m] = b
 		x = x + 100
@@ -368,6 +368,7 @@ local function refreshHistory()
 			items[#items + 1] = {name = main, pct = pct, text = X.ColorName(main, X.ClassOf(main, t)) .. "  |cffffffff" .. pct .. "%|r  |cff999999" .. loot .. " items|r"}
 		end
 		table.sort(items, function(a, b) if a.pct ~= b.pct then return a.pct > b.pct end return a.name < b.name end)
+		if not pickedPlayer and items[1] then pickedPlayer = items[1].name end
 		Hs.list:SetItems(items, "No players yet.")
 		Hs.view:Hide()
 		Hs.player:SetShown(pickedPlayer ~= nil)
