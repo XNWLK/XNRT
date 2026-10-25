@@ -76,19 +76,31 @@ end)
 -- [[ pasted text ]] every line: a name, maybe a class word, maybe a status word ("bench", "tentative", "late", "absent")
 local STATUS_WORDS = {yes = "yes", accepted = "yes", confirmed = "yes", signed = "yes", maybe = "maybe", tentative = "maybe",
 	late = "maybe", bench = "bench", standby = "bench", no = "no", absent = "no", declined = "no", out = "no"}
-local ROLE_WORDS = {tank = true, heal = true, healer = true, dps = true, melee = true, ranged = true, caster = true}
+local ROLE_WORDS = {tank = true, tanks = true, heal = true, heals = true, healer = true, dps = true, melee = true, ranged = true,
+	caster = true, alt = true, main = true, mt = true, ot = true}
+local function capital(w) return w:sub(1, 1):upper() .. w:sub(2) end
+-- one line -> name, class, status. A name is one or two words next to each other ("Ann", "John Hank"); class, status
+-- and role words around it are understood and left out of the name
+function X.ParseSignupLine(line)
+	local nameWords, class, status = {}, nil, nil
+	local open = true -- still taking words into the name
+	for word in line:gmatch("[%a\128-\255][%w\128-\255']*") do
+		local lw = word:lower()
+		if X.ClassFromWord(lw) and not class then class = X.ClassFromWord(lw) if #nameWords > 0 then open = false end
+		elseif STATUS_WORDS[lw] and not status then status = STATUS_WORDS[lw] if #nameWords > 0 then open = false end
+		elseif ROLE_WORDS[lw] then if #nameWords > 0 then open = false end
+		elseif open and #nameWords < 2 and #word >= 2 then nameWords[#nameWords + 1] = capital(lw)
+		elseif #nameWords > 0 then open = false end
+	end
+	if #nameWords == 0 then return nil end
+	return table.concat(nameWords, " "), class, status
+end
 function X.ParseSignupText(text)
 	local list, seen = {}, {}
 	for line in (text or ""):gmatch("[^\r\n]+") do
-		local name, class, status
-		for word in line:gmatch("[%a\128-\255][%w\128-\255%-']*") do
-			local lw = word:lower()
-			if not class and X.ClassFromWord(lw) then class = X.ClassFromWord(lw)
-			elseif not status and STATUS_WORDS[lw] then status = STATUS_WORDS[lw]
-			elseif not name and not ROLE_WORDS[lw] and #word >= 2 and word:sub(1, 1):match("[%u\128-\255]") then name = word end
-		end
+		local name, class, status = X.ParseSignupLine(line:gsub("%-%s", " "))
 		if name then
-			name = X.Full(name:sub(1, 1):upper() .. name:sub(2))
+			name = X.Full(name)
 			if not seen[name] then
 				seen[name] = true
 				list[#list + 1] = {name = name, class = class or X.ClassOf(name), status = status or "yes"}

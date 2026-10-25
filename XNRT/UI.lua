@@ -133,7 +133,7 @@ function UI.PlayerMenuItems(onPick, include)
 	return items
 end
 
--- [[ "up next" reminder ]] your jobs and the note for the next boss
+-- [[ "up next" reminder ]] your assignments and the note for the next boss
 local reminder
 local function buildReminder()
 	reminder = K.Panel(UIParent, 270, 60, K.colors.bg)
@@ -175,13 +175,13 @@ function UI.UpdateReminder()
 	if up.boss == X.GENERAL then bossName = "Whole raid" elseif up.boss == X.TRASH then bossName = "Trash" end
 	reminder.title:SetText("Up next: |cffffffff" .. bossName .. "|r")
 	local lines = {}
-	for _, job in ipairs(X.MyJobs(team, up.raid, up.boss)) do
+	for _, job in ipairs(X.MyAssignments(team, up.raid, up.boss)) do
 		local others = {}
 		for _, n in ipairs(job.with or {}) do if n ~= X.Me() then others[#others + 1] = X.Short(n) end end
 		lines[#lines + 1] = X.MarkIcon(job.mark) .. " |cffffd100" .. (job.task or "") .. "|r" ..
 			(#others > 0 and (" |cff999999with " .. table.concat(others, ", ") .. "|r") or "") .. (job.page and (" |cff777777(" .. job.page .. ")|r") or "")
 	end
-	if #lines == 0 then lines[1] = "|cff999999no job for you|r" end
+	if #lines == 0 then lines[1] = "|cff999999no assignment for you|r" end
 	local note = X.Assignment(team, up.raid, up.boss).note
 	if note and note ~= "" then lines[#lines + 1] = " " lines[#lines + 1] = note end
 	reminder.body:SetText(table.concat(lines, "\n"))
@@ -225,7 +225,7 @@ local function buildSummon()
 	summon:SetScript("OnDragStop", summon.StopMovingOrSizing)
 	summon.title = K.Label(summon, "Summons", "GameFontNormal")
 	summon.title:SetPoint("TOPLEFT", 8, -6)
-	local close = K.Button(summon, "X", 18, 16, function() if not InCombatLockdown() then summon:Hide() end end)
+	local close = K.Button(summon, "X", 18, 16, function() if not InCombatLockdown() then summon:Hide() UI.Refresh() end end)
 	close:SetPoint("TOPRIGHT", -4, -4)
 	summon.rows = {}
 	for i = 1, SUMMON_ROWS do
@@ -256,7 +256,7 @@ function UI.UpdateSummons(open)
 		local e = list[i]
 		if e then
 			b.label:SetText(X.ColorName(e.name, e.class) .. (e.asked and "  |cff33ff33asked|r" or ("  |cff999999" .. (e.zone or "") .. "|r")))
-			b:SetAttribute("macrotext", "/target " .. X.Short(e.name) .. "\n/cast Ritual of Summoning")
+			b:SetAttribute("macrotext", "/target " .. e.unit .. "\n/cast Ritual of Summoning")
 			b:Show()
 		else
 			b:Hide()
@@ -264,6 +264,13 @@ function UI.UpdateSummons(open)
 	end
 	summon.empty:SetShown(#list == 0)
 	if open or (isLock and #list > 0 and list[1].asked) then summon:Show() end
+end
+function UI.SummonsShown() return summon ~= nil and summon:IsShown() end
+-- show / hide (the list holds secure buttons: the game only lets it change outside combat)
+function UI.ToggleSummons()
+	if InCombatLockdown() then X.Print("the summon list can only be shown or hidden outside combat") return end
+	if UI.SummonsShown() then summon:Hide() else UI.UpdateSummons(true) end
+	UI.Refresh()
 end
 X.On("XNRT_SUMMONS", function() UI.UpdateSummons(false) end)
 X.On("PLAYER_REGEN_ENABLED", function() if summon and summon:IsShown() then UI.UpdateSummons(false) end end)
@@ -330,7 +337,7 @@ local HELP = {
 	"/xnrt pull [seconds] - pull timer   /xnrt break [minutes] - break (0 stops it)",
 	"/xnrt sort - sort raid groups by class order",
 	"/xnrt check - buff check   /xnrt ready - ready check",
-	"/xnrt reminder - show the up-next reminder   /xnrt summons - show the summon list",
+	"/xnrt reminder - show the up-next reminder   /xnrt summons - show / hide the summon list",
 	"/xnrt log - start a raid log here   /xnrt end - end the raid log",
 	"/xnrt minimap - show / hide the minimap button",
 }
@@ -340,7 +347,7 @@ SlashCmdList.XNRT = function(msg)
 	cmd = (cmd or ""):lower()
 	if cmd == "" then UI.Toggle()
 	elseif cmd == "summon" then XNRT_AskSummon()
-	elseif cmd == "summons" then UI.UpdateSummons(true)
+	elseif cmd == "summons" then UI.ToggleSummons()
 	elseif cmd == "pull" then X.Pull(rest ~= "" and rest or 10)
 	elseif cmd == "break" then X.Break(rest ~= "" and rest or 5)
 	elseif cmd == "sort" then X.SortRaidGroups()

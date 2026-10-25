@@ -255,6 +255,68 @@ function K.Ask(title, text, multiline, onOK, okText)
 	if multiline then box.edit:SetFocus() box.edit:HighlightText() else box:SetFocus() box:HighlightText() end
 	return dialog
 end
+-- a dialog with two labelled boxes: K.Ask2(title, {label, value}, {label, value}, onOK(first, second), okText)
+local dialog2
+function K.Ask2(title, first, second, onOK, okText)
+	if not dialog2 then
+		dialog2 = K.Panel(UIParent, 420, 150, K.colors.bg)
+		dialog2:SetFrameStrata("DIALOG")
+		dialog2:SetPoint("CENTER", 0, 120)
+		dialog2:EnableMouse(true)
+		dialog2:SetMovable(true)
+		dialog2:RegisterForDrag("LeftButton")
+		dialog2:SetScript("OnDragStart", dialog2.StartMoving)
+		dialog2:SetScript("OnDragStop", dialog2.StopMovingOrSizing)
+		dialog2.title = K.Label(dialog2, "", "GameFontNormal")
+		dialog2.title:SetPoint("TOPLEFT", 12, -10)
+		dialog2.label1 = K.Label(dialog2, "", "GameFontHighlightSmall")
+		dialog2.label1:SetPoint("TOPLEFT", 14, -34)
+		dialog2.box1 = K.Edit(dialog2, 270)
+		dialog2.box1:SetPoint("TOPLEFT", 130, -30)
+		dialog2.label2 = K.Label(dialog2, "", "GameFontHighlightSmall")
+		dialog2.label2:SetPoint("TOPLEFT", 14, -64)
+		dialog2.box2 = K.Edit(dialog2, 270)
+		dialog2.box2:SetPoint("TOPLEFT", 130, -60)
+		dialog2.hint = K.Label(dialog2, "", "GameFontDisableSmall")
+		dialog2.hint:SetPoint("TOPLEFT", 14, -88)
+		dialog2.hint:SetWidth(390)
+		dialog2.ok = K.Button(dialog2, "OK", 90, 22)
+		dialog2.cancel = K.Button(dialog2, "Cancel", 90, 22, function() dialog2:Hide() end)
+		dialog2.ok:SetPoint("BOTTOMRIGHT", -110, 10)
+		dialog2.cancel:SetPoint("BOTTOMRIGHT", -12, 10)
+		dialog2.box1:SetScript("OnTabPressed", function() dialog2.box2:SetFocus() end)
+		dialog2.box2:SetScript("OnTabPressed", function() dialog2.box1:SetFocus() end)
+		tinsert(UISpecialFrames, "XNRTDialog2")
+		_G.XNRTDialog2 = dialog2
+		-- shift-click an item while the first box has the cursor: its link goes in (a post-hook, nothing replaced)
+		if hooksecurefunc and HandleModifiedItemClick then
+			hooksecurefunc("HandleModifiedItemClick", function(link)
+				if dialog2:IsShown() and dialog2.box1:HasFocus() and type(link) == "string" and link:find("item:", 1, true) then
+					dialog2.box1:SetText(link)
+				end
+			end)
+		end
+	end
+	dialog2.title:SetText(title or "")
+	dialog2.label1:SetText(first[1])
+	dialog2.label2:SetText(second[1])
+	dialog2.box1:SetText(first[2] or "")
+	dialog2.box2:SetText(second[2] or "")
+	dialog2.hint:SetText(first[3] or "")
+	dialog2.ok:SetText(okText or "OK")
+	local function done()
+		local a, b = dialog2.box1:GetText(), dialog2.box2:GetText()
+		dialog2:Hide()
+		onOK(a, b)
+	end
+	dialog2.ok:SetScript("OnClick", done)
+	dialog2.box1:SetScript("OnEnterPressed", function() dialog2.box2:SetFocus() end)
+	dialog2.box2:SetScript("OnEnterPressed", done)
+	dialog2:Show()
+	dialog2.box1:SetFocus()
+	return dialog2
+end
+
 -- shows text to copy (export)
 function K.ShowText(title, text)
 	return K.Ask(title .. "  |cff999999(Ctrl+C to copy)|r", text, true, nil, "Close")

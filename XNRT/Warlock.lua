@@ -1,7 +1,7 @@
 -- Warlock helpers: the summon list. Raiders press "Need a summon" (or type /xnrt summon); players who are not in the
 -- raid's zone show up as "maybe" by themselves. Warlocks, leaders and officers see the list; a warlock clicks a name to
 -- target that player and start Ritual of Summoning (a secure macro button, set up outside combat).
--- Soulstone and curse jobs are rows on the Assignments page ("Soulstone", "Curse of the Elements" ...).
+-- Soulstone and curse assignments are rows on the Assignments page ("Soulstone", "Curse of the Elements" ...).
 local ADDON, X = ...
 
 X.summons = {} -- [name] = {t = time asked, asked = true}
@@ -34,10 +34,12 @@ function X.SummonList()
 			X.summons[m.name] = nil
 			s = nil
 		end
+		-- the unit token (raid5, party2) targets the player without typing a "First Last" name
+		local unit = m.unit or ("raid" .. m.index)
 		if s then
-			out[#out + 1] = {name = m.name, class = m.class, asked = true, zone = m.zone, t = s.t}
+			out[#out + 1] = {name = m.name, class = m.class, asked = true, zone = m.zone, t = s.t, unit = unit}
 		elseif m.online and myZone and m.zone and m.zone ~= myZone then
-			out[#out + 1] = {name = m.name, class = m.class, asked = false, zone = m.zone}
+			out[#out + 1] = {name = m.name, class = m.class, asked = false, zone = m.zone, unit = unit}
 		end
 	end
 	table.sort(out, function(a, b)

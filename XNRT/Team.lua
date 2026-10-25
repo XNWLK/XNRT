@@ -53,10 +53,19 @@ function X.TeamName(team)
 	return (d and d.name) or "Raid team"
 end
 
--- the team in use: in a group, the team whose leader (or officer) is in it; otherwise the last one used
+-- the team in use: the one picked last (Team tab, "Switch team") while one of its leaders or officers - you included -
+-- is in the group; otherwise the team whose leaders / officers are in the group
 function X.Team()
+	local active = X.GetTeam(XNRTDB.active)
+	if not IsInGroup() then return active end
+	if active and X.Doc(active, "team") then
+		for _, m in ipairs(X.GroupNames()) do
+			local role = X.Role(active, m)
+			if role == "leader" or role == "officer" then return active end
+		end
+	end
 	local best, bestScore
-	if IsInGroup() then
+	do
 		for _, team in pairs(XNRTDB.teams) do
 			local score = 0
 			local d = X.Doc(team, "team")
@@ -86,7 +95,8 @@ function X.CreateTeam(name)
 	XNRTDB.active = id
 	X.Fire("XNRT_TEAM")
 	X.Fire("XNRT_DOC", id, "team")
-	if X.SendHello then X.SendHello() end
+	-- in a group already: the raid gets the new team at once
+	if X.ShareDoc then X.ShareDoc(team, "team") end
 	return team
 end
 

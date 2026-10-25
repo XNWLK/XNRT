@@ -1,7 +1,14 @@
 -- The demo raid for the browser preview: made-up players, made-up boss names (Forever's raid bosses are not public yet)
 -- and made-up numbers. It runs XNRT's real code; only the world around it is pretend. Not part of the addon.
 local function A(p) return p.X end
-local REALM = W.REALM
+-- WoW: Forever names: first name + surname, unique in the region, no realm
+W.regional = true
+local SURNAMES = {Xn = "Duskweaver", Ann = "Vale", Tor = "Ironside", Mo = "Frostwick", Sha = "Rainwalker", Gorak = "Stonefist",
+	Lyra = "Dawnsong", Fenn = "Oakheart", Mia = "Emberlyn", Wil = "Grimsby", Rook = "Shadeborn", Hawk = "Talonrest", Tika = "Tidecaller",
+	Sel = "Brightwater", Vex = "Hollowmere", Nyx = "Quillfeather", Oak = "Barkhide", Zed = "Arcwright", Brim = "Hammerfall",
+	Arro = "Swiftwind", Xnalt = "Duskweaver", Kael = "Sunstrider", Dorn = "Blackanvil"}
+local FIRST = {Xnalt = "Xani"}
+local function full(n) return (FIRST[n] or n) .. (SURNAMES[n] and (" " .. SURNAMES[n]) or "") end
 
 W.journal = {
 	{name = "Hyjal Summit", map = 3100, bosses = {
@@ -31,12 +38,11 @@ local SPECS = {
 }
 DEMO = {players = {}}
 for i, s in ipairs(SPECS) do
-	DEMO.players[i] = W.newPlayer(s[1], s[2], {noAddon = i > 5})
+	DEMO.players[i] = W.newPlayer(full(s[1]), s[2], {noAddon = i > 5})
 end
 local ps = DEMO.players
 local xn, ann, tor = ps[1], ps[2], ps[3]
 local X = A(xn)
-local function full(n) return n .. "-" .. REALM end
 
 -- the team
 local team = X.CreateTeam("Night Shift")
@@ -44,6 +50,7 @@ X.SetRole(team, full("Ann"), "officer")
 -- a raid group in no particular order (the sort button tidies it)
 local order = {"Xn", "Gorak", "Mo", "Lyra", "Rook", "Ann", "Tor", "Wil", "Hawk", "Fenn", "Sha", "Mia", "Nyx", "Sel", "Vex",
 	"Tika", "Zed", "Oak", "Brim", "Arro"}
+for i, n in ipairs(order) do order[i] = full(n) end
 W.makeGroup(order)
 W.advance(25)
 X.SetMember(team, full("Gorak"), {class = "WARRIOR", note = "main tank"})
@@ -114,28 +121,28 @@ past("log:demo-onyxia-week0", "Onyxia's Lair", t2, {
 }, {Oak = true}, {}, 1)
 
 -- [[ sign-ups, a layout, assignments ]]
-X.ImportSignupText([[Xn warlock
-Ann priest
-Tor warrior
-Gorak warrior
-Brim warrior tentative
-Lyra priest
-Sel priest
-Fenn druid
-Oak druid
-Mo mage
-Mia mage
-Zed mage late
-Wil warlock
-Vex warlock
-Sha shaman
-Tika shaman
-Rook rogue
-Nyx rogue
-Hawk hunter
-Arro hunter bench
-Kael mage absent
-Dorn warrior bench]], "Thursday - Hyjal Summit")
+X.ImportSignupText([[Xn Duskweaver - Warlock
+Ann Vale - Priest - Healer
+Tor Ironside warrior tank
+Gorak Stonefist warrior tank
+Brim Hammerfall warrior tentative
+Lyra Dawnsong priest
+Sel Brightwater priest
+Fenn Oakheart druid
+Oak Barkhide druid
+Mo Frostwick mage
+Mia Emberlyn mage
+zed arcwright mage late
+Wil Grimsby warlock
+Vex Hollowmere warlock
+Sha Rainwalker shaman
+Tika Tidecaller shaman
+Rook Shadeborn rogue
+Nyx Quillfeather rogue
+Hawk Talonrest hunter
+Arro Swiftwind hunter bench
+Kael Sunstrider mage absent
+Dorn Blackanvil warrior bench]], "Thursday - Hyjal Summit")
 local yes = X.SignupNames({yes = true, maybe = true})
 X.SaveLayout(team, "Thursday groups", X.AutoLayout(yes, team))
 
@@ -183,7 +190,7 @@ local function boss(enc, name, kill, seconds)
 	combat(false)
 	W.advance(5)
 end
-local function loot(who, id) W.fireGroup("CHAT_MSG_LOOT", who .. " receives loot: " .. W.link(id) .. ".", who) end
+local function loot(who, id) W.fireGroup("CHAT_MSG_LOOT", full(who) .. " receives loot: " .. W.link(id) .. ".", full(who)) end
 W.meter = {sessions = {}}
 W.advance(240)
 ps[6].combat = true W.advance(3) ps[6].combat = false -- the first trash pull

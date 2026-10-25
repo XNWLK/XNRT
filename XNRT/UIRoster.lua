@@ -106,7 +106,7 @@ end
 local orderBox
 local function openClassOrder(anchor)
 	if not orderBox then
-		orderBox = K.Panel(P, 190, 9 * 22 + 40, K.colors.bg)
+		orderBox = K.Panel(P, 190, 9 * 22 + 62, K.colors.bg)
 		orderBox:SetFrameStrata("DIALOG")
 		orderBox:EnableMouse(true)
 		orderBox.title = K.Label(orderBox, "Class order inside groups", "GameFontNormal")
@@ -124,8 +124,8 @@ local function openClassOrder(anchor)
 			row.down:SetPoint("RIGHT")
 			orderBox.rows[i] = row
 		end
-		local done = K.Button(orderBox, "Done", 60, 20, function() orderBox:Hide() end)
-		done:SetPoint("BOTTOMRIGHT", -6, 6)
+		local done = K.Button(orderBox, "Done", 70, 22, function() orderBox:Hide() end)
+		done:SetPoint("BOTTOMRIGHT", -8, 8)
 	end
 	local function draw()
 		local order = X.ClassOrder(team())

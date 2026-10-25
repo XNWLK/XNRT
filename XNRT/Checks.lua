@@ -92,9 +92,9 @@ function X.ConsumableList(team)
 	local d = X.Doc(team or X.Team(), "cons")
 	return (d and d.items) or X.DEFAULT_CONSUMABLES
 end
--- my own bags: {[text] = count}
+-- my own bags: {[text] = count}, {[text] = icon of the first item found}
 function X.CountMine(list)
-	local counts = {}
+	local counts, icons = {}, {}
 	for _, text in ipairs(list) do counts[text] = 0 end
 	for bag = 0, 4 do
 		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
@@ -102,17 +102,38 @@ function X.CountMine(list)
 			local name = info and info.hyperlink and info.hyperlink:match("%[(.-)%]")
 			if name then
 				for _, text in ipairs(list) do
-					if name:find(text, 1, true) then counts[text] = counts[text] + (info.stackCount or 1) end
+					if name:find(text, 1, true) then
+						counts[text] = counts[text] + (info.stackCount or 1)
+						if not icons[text] and info.iconFileID then icons[text] = info.iconFileID end
+					end
 				end
 			end
 		end
 	end
-	return counts
+	return counts, icons
 end
-X.consumables = {} -- [name] = {t, counts}
+X.consumables = {}     -- [name] = {t, counts}
+X.consumableIcons = {} -- [text] = icon (from anyone's bags, or the game's item cache)
+local function learnIcons(icons)
+	for text, icon in pairs(icons or {}) do
+		if type(icon) == "number" or type(icon) == "string" then X.consumableIcons[text] = X.consumableIcons[text] or icon end
+	end
+end
+-- the icon for a consumable: seen in someone's bags, else asked from the game by name (works once the item is known)
+function X.ConsumableIcon(text)
+	local icon = X.consumableIcons[text]
+	if not icon and C_Item.GetItemInfo then
+		local info = {X.Try(C_Item.GetItemInfo, text)}
+		icon = info[10]
+		if icon then X.consumableIcons[text] = icon end
+	end
+	return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
+end
 function X.AskConsumables()
 	local list = X.ConsumableList()
-	X.consumables = {[X.Me()] = {t = GetTime(), counts = X.CountMine(list)}}
+	local counts, icons = X.CountMine(list)
+	learnIcons(icons)
+	X.consumables = {[X.Me()] = {t = GetTime(), counts = counts}}
 	X.Send({k = "CQ", items = list}, nil, 1)
 	X.Fire("XNRT_CONSUMABLES")
 end
@@ -120,10 +141,12 @@ X.commHandlers.CQ = function(msg, sender)
 	if not X.InMyGroup(sender) or type(msg.items) ~= "table" then return end
 	local list = {}
 	for i = 1, math.min(#msg.items, 20) do if type(msg.items[i]) == "string" then list[#list + 1] = msg.items[i] end end
-	X.Send({k = "CR", counts = X.CountMine(list)}, sender, 2)
+	local counts, icons = X.CountMine(list)
+	X.Send({k = "CR", counts = counts, icons = icons}, sender, 2)
 end
 X.commHandlers.CR = function(msg, sender)
 	if not X.InMyGroup(sender) or type(msg.counts) ~= "table" then return end
 	X.consumables[sender] = {t = GetTime(), counts = msg.counts}
+	if type(msg.icons) == "table" then learnIcons(msg.icons) end
 	X.Fire("XNRT_CONSUMABLES")
 end

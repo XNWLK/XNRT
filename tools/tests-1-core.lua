@@ -31,9 +31,10 @@ end
 -- a fresh world for a scene: players = {"Xn:WARLOCK", "Ann:PRIEST", "Pug:MAGE:-" (no XNRT), ...}
 function T.world(list)
 	W.timers, W.players, W.order, W.group, W.encounter, W.npcs, W.meter, W.calendar = {}, {}, {}, nil, nil, nil, nil, nil
+	W.regional = T.regional or false
 	local ps = {}
 	for i, spec in ipairs(list) do
-		local name, class, none = spec:match("^(%w+):(%u+)(:?%-?)$")
+		local name, class, none = spec:match("^(.-):(%u+)(:?%-?)$")
 		ps[i] = W.newPlayer(name, class, {noAddon = none == ":-"})
 	end
 	return ps

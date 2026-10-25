@@ -17,9 +17,9 @@ Type `/xnrt` in the game.
   Invite everyone who said yes with one click, or turn the sign-ups into a group layout.
 
 **Assignments**
-- A page per boss, plus "Whole raid" and "Trash": rows of raid mark + job + players
+- A page per boss, plus "Whole raid" and "Trash": rows of raid mark + assignment + players
   ("Main tank - Skull - Gorak", "Raid heals - Ann, Bea", "Curse of the Elements - Xn") and a note.
-- **Up next**: everyone with XNRT sees a small reminder with their own jobs and the note for the next boss. After a
+- **Up next**: everyone with XNRT sees a small reminder with their own assignments and the note for the next boss. After a
   kill the next boss comes up by itself.
 - Post a page to raid chat (where the game allows it).
 

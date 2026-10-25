@@ -83,15 +83,31 @@ function X.Now()
 	return GetServerTime()
 end
 
--- [[ names ]] every player is kept as "Name-Realm"
+-- [[ names ]]
+-- WoW: Forever uses region-wide unique names: a character is "First Last" (first name + surname, a space between),
+-- with no realm. There UnitName(unit) returns the first name and the SURNAME (on other clients: the name and the realm),
+-- and a realm may still be added to a name with "-" ("John Hank-Realm"). XNRT keeps every player as:
+--   regional names on: "John Hank" (or "John" without a surname) - any "-Realm" is dropped
+--   regional names off: "Name-Realm" (the old way)
 local myRealm
 function X.Realm()
 	if not myRealm then myRealm = (GetNormalizedRealmName and GetNormalizedRealmName()) or "" end
 	return myRealm
 end
+local regional
+function X.Regional()
+	if regional == nil then
+		regional = RegionalUniqueNamesEnabled ~= nil and X.Try(RegionalUniqueNamesEnabled) == true
+	end
+	return regional
+end
 function X.Full(name)
 	name = X.Plain(name)
 	if not name or name == "" then return nil end
+	name = X.Trim(name)
+	if X.Regional() then
+		return (name:gsub("%-.*$", ""))
+	end
 	if name:find("-", 1, true) then return name end
 	local realm = X.Realm()
 	if realm == "" then return name end
@@ -99,24 +115,28 @@ function X.Full(name)
 end
 function X.Short(full)
 	if not full then return "?" end
+	if X.Regional() then return full end
 	local name, realm = full:match("^([^-]+)-(.+)$")
 	if not name then return full end
 	if realm == X.Realm() then return name end
 	return full
 end
-function X.Me()
-	if not X.me then
-		local name, realm = UnitFullName("player")
-		if name and realm and realm ~= "" then X.me = name .. "-" .. realm else X.me = X.Full(UnitName("player")) end
-	end
-	return X.me
-end
+-- "John Hank" from a unit
 function X.UnitFull(unit)
-	local name, realm = UnitName(unit)
-	name, realm = X.Plain(name), X.Plain(realm)
-	if not name then return nil end
-	if realm and realm ~= "" then return name .. "-" .. realm end
+	local name, second = UnitName(unit)
+	name, second = X.Plain(name), X.Plain(second)
+	if not name or name == "" then return nil end
+	if X.Regional() then
+		-- the second value is the surname (unless the name already holds both)
+		if second and second ~= "" and not name:find(" ", 1, true) then name = name .. " " .. second end
+		return X.Full(name)
+	end
+	if second and second ~= "" then return name .. "-" .. second end
 	return X.Full(name)
+end
+function X.Me()
+	if not X.me then X.me = X.UnitFull("player") end
+	return X.me
 end
 
 -- [[ classes ]]

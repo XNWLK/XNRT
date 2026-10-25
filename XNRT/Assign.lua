@@ -2,7 +2,7 @@
 -- "Raid heals: Ann, Bea", "Curse of Elements: Xn". Document "a:<raid>:<boss>" = {rows = {{mark, task, who = {names}}}, note}.
 -- Raids and bosses come from the game's encounter journal, plus every boss XNRT saw in a raid, plus custom ones
 -- (document "raids" = {custom = {{key, name, bosses = {{key, name}}}}}).
--- "Up next": a leader or officer picks the next boss; every XNRT user sees their own jobs and the note for it.
+-- "Up next": a leader or officer picks the next boss; every XNRT user sees their own assignments and the note for it.
 local ADDON, X = ...
 
 X.GENERAL = "general" -- the page for the whole raid (buffs, curses, soulstones ...)
@@ -133,7 +133,7 @@ function X.CopyAssignment(team, fromRaid, fromBoss, toRaid, toBoss)
 	end)
 end
 
--- ready-made jobs for the "add row" list
+-- ready-made assignments for the "add row" list
 X.ROW_PRESETS = {
 	{task = "Main tank", mark = 8}, {task = "Off tank", mark = 7}, {task = "Off tank", mark = 6},
 	{task = "Main tank heals"}, {task = "Off tank heals"}, {task = "Raid heals"}, {task = "Group 1-2 heals"}, {task = "Group 3-4 heals"},
@@ -144,8 +144,8 @@ X.ROW_PRESETS = {
 	{task = "Kill", mark = 8}, {task = "Sheep / Sap", mark = 5},
 }
 
--- the jobs of one player for a boss: rows naming the player, plus the whole-raid page
-function X.MyJobs(team, raidKey, bossKey, name)
+-- the assignments of one player for a boss: rows naming the player, plus the whole-raid page
+function X.MyAssignments(team, raidKey, bossKey, name)
 	name = name or X.Me()
 	local out = {}
 	local function scan(bk, label)

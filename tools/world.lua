@@ -9,8 +9,16 @@ SECRET = setmetatable({}, {__tostring = function() return "<secret>" end})
 local REALM = "Stormreach"
 W.REALM = REALM
 
-local function full(name) if name:find("-", 1, true) then return name end return name .. "-" .. REALM end
-local function short(name) return (name:gsub("%-" .. REALM .. "$", "")) end
+-- W.regional = true: WoW Forever names - "First Last", unique in the region, no realm (set before making players)
+local function full(name)
+	if W.regional then return (name:gsub("%-.*$", "")) end
+	if name:find("-", 1, true) then return name end
+	return name .. "-" .. REALM
+end
+local function short(name)
+	if W.regional then return name end
+	return (name:gsub("%-" .. REALM .. "$", ""))
+end
 W.full, W.short = full, short
 
 -- timers stay sorted by time (then by order of creation)
@@ -148,7 +156,7 @@ local function deliver(from, prefix, text, chatType, target)
 	for _, n in ipairs(to) do
 		local p = W.players[n]
 		if p and p.online then
-			W.after(0.05, function() W.fire(p, "CHAT_MSG_ADDON", prefix, text, chatType, from.name, n) end, p)
+			W.after(0.05, function() W.fire(p, "CHAT_MSG_ADDON", prefix, text, chatType, W.regional and (from.name .. "-" .. REALM) or from.name, n) end, p)
 		end
 	end
 end
@@ -233,6 +241,7 @@ function W.newPlayer(name, class, opts)
 	env.C_AddOns = {GetAddOnMetadata = function(a, k) if k == "Version" then return "0.1.0" end end}
 	env.GetNormalizedRealmName = function() return REALM end
 	env.UnitFullName = function(u) if u == "player" then return p.short, REALM end end
+	env.RegionalUniqueNamesEnabled = function() return W.regional == true end
 	env.InCombatLockdown = function() return p.combat end
 	env.PlaySound = noop
 	env.strsplit = function(sep, s) local out = {} for part in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do out[#out + 1] = part end return unpack(out) end
@@ -264,6 +273,12 @@ function W.newPlayer(name, class, opts)
 		local n = unitName(u)
 		if not n then return nil end
 		if W.npcs and W.npcs[n] then return n end
+		if W.regional then
+			-- Forever: the first name and the surname
+			local first, surname = n:match("^(%S+) (.+)$")
+			if first then return first, surname end
+			return n
+		end
 		local s, r = n:match("^(.-)%-(.+)$")
 		if r == REALM then return s end
 		return s, r

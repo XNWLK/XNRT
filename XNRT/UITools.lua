@@ -101,7 +101,7 @@ local function build(panel)
 	r.needSummon:SetPoint("TOPLEFT", 0, y)
 	r.noSummon = K.Button(r, "I'm here", 90, 22, function() X.AskSummon(false) end)
 	r.noSummon:SetPoint("LEFT", r.needSummon, "RIGHT", 4, 0)
-	r.openSummon = K.Button(r, "Show the summon list", 150, 22, function() X.UI.UpdateSummons(true) end)
+	r.openSummon = K.Button(r, "Show the summon list", 150, 22, function() X.UI.ToggleSummons() end)
 	r.openSummon:SetPoint("LEFT", r.noSummon, "RIGHT", 4, 0)
 	r.summonText = K.Label(r, "")
 	r.summonText:SetPoint("TOPLEFT", 0, y - 28)
@@ -119,19 +119,7 @@ local function build(panel)
 		K.Menu(self, items)
 	end)
 	r.markMod:SetPoint("TOPLEFT", 0, y - 34)
-	r.markOrder = K.Button(r, "Mark order...", 110, 20, function()
-		local names = {}
-		for _, m in ipairs(X.S().markOrder) do names[#names + 1] = X.MARK_NAMES[m] end
-		K.Ask("Mark order (names, comma between): Skull, Cross, Square, Moon, Triangle, Diamond, Circle, Star", table.concat(names, ", "), false, function(v)
-			local order = {}
-			for word in v:gmatch("[^,]+") do
-				word = X.Trim(word):lower()
-				for i, n in ipairs(X.MARK_NAMES) do if n:lower() == word and not X.Contains(order, i) then order[#order + 1] = i end end
-			end
-			if #order > 0 then X.S().markOrder = order end
-			UI.Refresh(true)
-		end, "Save")
-	end)
+	r.markOrder = K.Button(r, "Mark order...", 110, 20, function(self) UI.OpenMarkOrder(self) end)
 	r.markOrder:SetPoint("LEFT", r.markMod, "RIGHT", 4, 0)
 
 	-- [[ versions ]]
@@ -145,6 +133,70 @@ local function build(panel)
 	v.text:SetPoint("LEFT", v.ask, "RIGHT", 10, 0)
 	v.list = K.List(v, 500, UI.H - 64, 18, function(row, item) row:SetLabel(item.text) end)
 	v.list:SetPoint("TOPLEFT", 0, -28)
+end
+
+-- [[ mark order ]] the eight marks: ticked ones are used, in this order; Up / Down move them
+local markBox
+function UI.OpenMarkOrder(anchor)
+	if not markBox then
+		markBox = K.Panel(P, 230, 8 * 24 + 62, K.colors.bg)
+		markBox:SetFrameStrata("DIALOG")
+		markBox:EnableMouse(true)
+		markBox.title = K.Label(markBox, "Mark order (ticked marks are used)", "GameFontNormal")
+		markBox.title:SetPoint("TOPLEFT", 8, -6)
+		markBox.rows = {}
+		for i = 1, 8 do
+			local row = CreateFrame("Frame", nil, markBox)
+			row:SetSize(214, 22)
+			row:SetPoint("TOPLEFT", 8, -26 - (i - 1) * 24)
+			row.use = K.Check(row, "")
+			row.use:SetPoint("LEFT")
+			row.label = K.Label(row, "")
+			row.label:SetPoint("LEFT", row.use, "RIGHT", 4, 0)
+			row.up = K.Button(row, "Up", 40, 18)
+			row.up:SetPoint("RIGHT", -48, 0)
+			row.down = K.Button(row, "Down", 46, 18)
+			row.down:SetPoint("RIGHT")
+			markBox.rows[i] = row
+		end
+		local done = K.Button(markBox, "Done", 70, 22, function() markBox:Hide() end)
+		done:SetPoint("BOTTOMRIGHT", -8, 8)
+	end
+	local function draw()
+		-- used marks in their order, then the unused ones
+		local used = X.S().markOrder
+		local all = {}
+		for _, m in ipairs(used) do all[#all + 1] = m end
+		for m = 8, 1, -1 do if not X.Contains(all, m) then all[#all + 1] = m end end
+		local function save(list)
+			local order = {}
+			for _, m in ipairs(list) do if X.Contains(used, m) or m == list.add then order[#order + 1] = m end end
+			if list.remove then local at = X.Contains(order, list.remove) if at then table.remove(order, at) end end
+			if #order == 0 then return end -- at least one mark
+			X.S().markOrder = order
+			draw()
+			UI.Refresh(true)
+		end
+		for i, row in ipairs(markBox.rows) do
+			local m = all[i]
+			local on = X.Contains(used, m) ~= nil
+			row.use:SetChecked(on)
+			row.label:SetText(X.MarkIcon(m, 16) .. " " .. (on and "|cffffffff" or "|cff777777") .. X.MARK_NAMES[m] .. "|r")
+			row.use:SetScript("OnClick", function()
+				local list = X.Copy(all)
+				if on then list.remove = m else list.add = m end
+				save(list)
+			end)
+			row.up:SetEnabled(on and i > 1)
+			row.down:SetEnabled(on and i < #used)
+			row.up:SetScript("OnClick", function() local list = X.Copy(all) list[i], list[i - 1] = list[i - 1], list[i] save(list) end)
+			row.down:SetScript("OnClick", function() local list = X.Copy(all) list[i], list[i + 1] = list[i + 1], list[i] save(list) end)
+		end
+	end
+	draw()
+	markBox:ClearAllPoints()
+	markBox:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -4)
+	markBox:Show()
 end
 
 local function refresh()
@@ -180,7 +232,7 @@ local function refresh()
 				local v = X.consumables[n].counts[item] or 0
 				if v > 0 then have[#have + 1] = X.ColorName(n, X.ClassOf(n)) .. " |cffffffff" .. v .. "|r" else none[#none + 1] = X.Short(n) end
 			end
-			rows[#rows + 1] = {text = "|cffffd100" .. item .. "|r"}
+			rows[#rows + 1] = {text = "|T" .. X.ConsumableIcon(item) .. ":16:16|t |cffffd100" .. item .. "|r"}
 			rows[#rows + 1] = {text = "   " .. (#have > 0 and table.concat(have, ", ") or "|cff777777nobody|r") .. (#none > 0 and ("   |cffff7777none: " .. table.concat(none, ", ") .. "|r") or "")}
 		end
 		c.consList:SetItems(#names > 0 and rows or {}, "Everyone with XNRT counts these in their bags and answers.")
@@ -194,6 +246,7 @@ local function refresh()
 		local parts = {}
 		for _, e in ipairs(list) do parts[#parts + 1] = X.ColorName(e.name, e.class) .. (e.asked and " |cff33ff33asked|r" or " |cff999999elsewhere|r") end
 		r.summonText:SetText(#parts > 0 and table.concat(parts, ",  ") or "|cff999999Nobody needs a summon.|r")
+		r.openSummon:SetText(UI.SummonsShown() and "Hide the summon list" or "Show the summon list")
 		local key = GetBindingKey and GetBindingKey("XNRT_MARK")
 		local order = {}
 		for _, m in ipairs(X.S().markOrder) do order[#order + 1] = X.MarkIcon(m) end

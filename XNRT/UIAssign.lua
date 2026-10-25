@@ -1,4 +1,4 @@
--- Assignments tab: pick a raid and a page (whole raid, trash, each boss); rows of mark + job + players, and a note.
+-- Assignments tab: pick a raid and a page (whole raid, trash, each boss); rows of mark + assignment + players, and a note.
 -- Leaders and officers edit; everyone else reads. "Up next" shows the page on every XNRT user's reminder.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
@@ -80,7 +80,7 @@ local function build(panel)
 		local raid = currentRaid()
 		if raid and pageKey then X.SetUpNext(team(), raid.key, pageKey) end
 	end)
-	K.Tooltip(P.upBtn, "Up next", "Everyone with XNRT sees their own jobs and the note for this page on their reminder. After a kill the next boss becomes up next by itself.")
+	K.Tooltip(P.upBtn, "Up next", "Everyone with XNRT sees their own assignments and the note for this page on their reminder. After a kill the next boss becomes up next by itself.")
 	P.postBtn = K.Button(P, "Post to raid chat", 120, 22, function()
 		local raid = currentRaid()
 		if raid and pageKey then X.PostLines(X.AssignmentLines(team(), raid.key, pageKey)) end
@@ -103,7 +103,7 @@ local function build(panel)
 	P.postBtn:SetPoint("RIGHT", P.copyBtn, "LEFT", -4, 0)
 	P.upBtn:SetPoint("RIGHT", P.postBtn, "LEFT", -4, 0)
 
-	P.head = K.Label(P, "|cff999999Mark     Job                                       Players|r", "GameFontHighlightSmall")
+	P.head = K.Label(P, "|cff999999Mark     Assignment                             Players|r", "GameFontHighlightSmall")
 	P.head:SetPoint("TOPLEFT", mx, -32)
 	P.rows = {}
 	for i = 1, ROWS do

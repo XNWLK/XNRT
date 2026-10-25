@@ -34,6 +34,24 @@ function X.RaidByName()
 	for _, m in ipairs(X.Raid()) do out[m.name] = m end
 	return out
 end
+-- a typed name -> the player it means: exact (any case), else the only one whose name starts with it ("john" -> "John
+-- Hank"); `names` = the players to choose from. Returns nil when nobody or several match.
+function X.ResolveName(text, names)
+	text = X.Trim(text or ""):lower()
+	if text == "" then return nil end
+	local found
+	for _, n in ipairs(names) do
+		if n:lower() == text or X.Short(n):lower() == text then return n end
+	end
+	for _, n in ipairs(names) do
+		if n:lower():sub(1, #text) == text then
+			if found then return nil end
+			found = n
+		end
+	end
+	return found
+end
+
 -- can I move players and mark? (raid leader or assistant)
 function X.HasRaidPower()
 	return UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")

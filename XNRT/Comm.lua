@@ -83,10 +83,12 @@ pump = function()
 	if #queue > 0 then schedule(math.max(0, nextSendAt - GetTime())) end
 end
 
--- sends a table to the group (channel nil) or to one player (target = "Name-Realm"); prio 1 = first, 3 = last
+-- sends a table to the group; with a target only that player reads it (it still goes over the group channel: no
+-- whisper has to name a character, which with Forever's "First Last" names is uncertain); prio 1 = first, 3 = last
 function X.Send(msg, target, prio)
-	local channel = target and "WHISPER" or X.GroupChannel()
+	local channel = X.GroupChannel()
 	if not channel then return false end
+	if target then msg.to = target target = nil end
 	local text = X.Ser(msg)
 	sendId = (sendId + 1) % 2000000000
 	local id = b36(sendId)
@@ -129,6 +131,7 @@ X.commHandlers = {}
 local function deliver(text, sender, channel)
 	local msg = X.Deser(text)
 	if type(msg) ~= "table" or type(msg.k) ~= "string" then return end
+	if msg.to and msg.to ~= X.Me() then return end
 	X.commStats.received = X.commStats.received + 1
 	local fn = X.commHandlers[msg.k]
 	if fn then

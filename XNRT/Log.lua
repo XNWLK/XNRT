@@ -382,14 +382,22 @@ local function doReadReport()
 	end
 	if not pick then return end
 	local raidNames = {}
-	for _, m in ipairs(X.Raid()) do raidNames[X.Short(m.name)] = m.name raidNames[m.name] = m.name end
+	local firstCount = {}
+	for _, m in ipairs(X.Raid()) do
+		raidNames[X.Short(m.name)] = m.name
+		raidNames[m.name] = m.name
+		-- Forever: the meter may show only the first name; it counts if only one raid member has it
+		local first = m.name:match("^(%S+) ")
+		if first then firstCount[first] = (firstCount[first] or 0) + 1 raidNames["first:" .. first] = m.name end
+	end
+	for first, n in pairs(firstCount) do if n > 1 then raidNames["first:" .. first] = nil end end
 	local players, dur = {}, pick.durationSeconds
 	for _, metric in ipairs(METRICS) do
 		local kind = Enum.DamageMeterType and Enum.DamageMeterType[metric[2]]
 		local session = kind and X.Try(C_DamageMeter.GetCombatSessionFromID, pick.sessionID, kind)
 		for _, src in ipairs(session and session.combatSources or {}) do
 			local name = X.Plain(src.name)
-			local full = name and (raidNames[name] or raidNames[X.Full(name)])
+			local full = name and (raidNames[name] or raidNames[X.Full(name)] or raidNames["first:" .. name])
 			local amount = X.Plain(src.totalAmount)
 			if full and amount then
 				players[full] = players[full] or {c = src.classFilename}

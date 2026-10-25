@@ -156,13 +156,20 @@ function UI.LogView(parent, w, h)
 		K.Menu(self, items)
 	end)
 	v.addLoot = K.Button(v, "Add loot...", 86, 20, function()
-		K.Ask("Item name (or shift-click it in here), then who got it after a comma", "", false, function(text)
-			local item, who = text:match("^(.-),%s*(.+)$")
-			item = X.Trim(item or text)
+		K.Ask2("Add loot", {"Item", "", "Item: its name, or shift-click it into the box. Character: the first letters are enough if only one player matches."},
+			{"Character", ""}, function(item, who)
+			item = X.Trim(item)
 			if item == "" then return end
 			local id = tonumber(item:match("item:(%d+)"))
 			local name = item:match("%[(.-)%]") or item
-			X.AddLoot(team(), v.key, {item = id, name = name, q = 4, who = who and X.Full(X.Trim(who)) or "?", boss = "Trash", how = "added by hand"})
+			-- the character: one of the raid's players if the typed name points at exactly one
+			local log = X.Doc(team(), v.key) or {}
+			local names = X.Keys(log.att or {})
+			for _, m in ipairs(X.Raid()) do if not X.Contains(names, m.name) then names[#names + 1] = m.name end end
+			for n in pairs(X.Members()) do if not X.Contains(names, n) then names[#names + 1] = n end end
+			local typed = X.Trim(who)
+			local resolved = X.ResolveName(typed, names) or (typed ~= "" and X.Full(typed)) or "?"
+			X.AddLoot(team(), v.key, {item = id, name = name, q = 4, who = resolved, boss = "Trash", how = "added by hand"})
 		end, "Add")
 	end)
 	v.export = K.Button(v, "Export", 70, 20, function(self)

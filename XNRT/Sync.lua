@@ -114,6 +114,10 @@ X.commHandlers.H = function(msg, sender)
 			if type(rev) == "number" and rev > X.DocRev(team, key) then behind = true end
 		end
 	end
+	-- a team they have and I do not (a leader made a new one): my hello lets its leader send it
+	for id in pairs(X.peers[sender].teams) do
+		if not XNRTDB.teams[id] then behind = true end
+	end
 	-- answer with my own hello when I am behind them, or when I lead and they just arrived
 	if behind or (isNew and X.IsLead(X.Team())) then
 		if GetTime() - lastHello > 10 then X.Debounce("hello", 1 + math.random() * 2, X.SendHello) end

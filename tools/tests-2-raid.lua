@@ -252,10 +252,10 @@ T.scene("assignments: up next, my jobs, raiders see it", function()
 	local tor = A(ps[3])
 	local tt = tor.GetTeam(team.id)
 	local up = tor.UpNext(tt)
-	local jobs = up and tor.MyJobs(tt, up.raid, up.boss) or {}
+	local jobs = up and tor.MyAssignments(tt, up.raid, up.boss) or {}
 	T.check("Tor's job", jobs[1] and jobs[1].task, "Main tank")
 	T.check("Tor's mark", jobs[1] and jobs[1].mark, 8)
-	local xj = X.MyJobs(team, raid.key, bk)
+	local xj = X.MyAssignments(team, raid.key, bk)
 	T.check("Xn's whole-raid job", xj[1] and xj[1].task, "Curse of the Elements")
 	T.check("note arrives", tor.Assignment(tt, raid.key, bk).note, "Spread out at 50%")
 	local lines = X.AssignmentLines(team, raid.key, bk)
