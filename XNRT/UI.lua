@@ -49,7 +49,7 @@ function UI.Refresh(now)
 	if now then run() else X.Debounce("ui", 0.15, run) end
 end
 for _, e in ipairs({"XNRT_DOC", "XNRT_TEAM", "XNRT_LOG", "XNRT_PEERS", "XNRT_SUMMONS", "XNRT_BUFFCHECK", "XNRT_CONSUMABLES",
-	"XNRT_MOVER", "XNRT_BREAK", "GROUP_ROSTER_UPDATE", "XNRT_INVITES"}) do
+	"XNRT_MOVER", "XNRT_BREAK", "GROUP_ROSTER_UPDATE", "XNRT_INVITES", "PARTY_LOOT_METHOD_CHANGED"}) do
 	X.On(e, function() UI.Refresh() end)
 end
 

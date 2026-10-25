@@ -307,7 +307,7 @@ function W.newPlayer(name, class, opts)
 		local q = W.players[n]
 		local rank = (W.group.leader == n and 2) or (W.group.assist[n] and 1) or 0
 		return short(n), rank, W.group.sub[n], q and q.level or 60, q and q.class, q and q.class, q and q.zone or "Offline",
-			q and q.online, false, nil, false, q and q.combatRole or "DAMAGER"
+			q and q.online, false, nil, W.masterLooter == n, q and q.combatRole or "DAMAGER"
 	end
 	local function canMove() return W.group and (W.group.leader == p.name or W.group.assist[p.name]) end
 	env.SetRaidSubgroup = function(i, g)
@@ -383,6 +383,13 @@ function W.newPlayer(name, class, opts)
 		DoReadyCheck = function() p.readyChecks = (p.readyChecks or 0) + 1 end,
 		DoCountdown = function(s) p.countdown = s end,
 		GetLootMethod = function() return W.lootMethod or 2 end,
+		GetAvailableLootMethods = function() return {0, 1, 2, 3, 4} end,
+		SetLootMethod = function(m, master)
+			if not (W.group and W.group.leader == p.name) then return end
+			W.lootMethod = m
+			W.masterLooter = (m == 2) and full(master or p.short) or nil
+			W.after(0.05, function() W.fireGroup("PARTY_LOOT_METHOD_CHANGED") end)
+		end,
 		PromoteToAssistant = function(n) if W.group then W.group.assist[full(n)] = true rosterChanged() end end,
 	}
 	-- auras of group members: W.players[n].auras = {"Arcane Intellect", ...}

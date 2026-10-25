@@ -10,8 +10,9 @@
 - Combat log for Warcraft Logs: when a raid log starts (also with "Start a log here"), leaders and officers write the
   game's combat log, with Advanced Combat Logging on; it stops when the raid is over. On / off in the Team tab.
 - Loot rules (Tools > Loot rules): for each rarity - leave it, give it to me, or give it to a player - done by itself
-  when you open a corpse. "Everything to me" in one click. Shows the loot method and threshold, and can set the
-  threshold so your rules work.
+  when you open a corpse. "Everything to me" in one click.
+- The group's loot settings on the same page (group leader): loot method (group loot, free for all, master loot ...),
+  the master looter, and the master loot threshold from grey up - lower than the game's own menu allows.
 - WoW: Forever's names: players are "First Last" (first name + surname) everywhere - roster, sign-ups, assignments,
   loot, attendance, fight reports. Pasted sign-ups understand two-word names in any case.
 - Add loot: one box for the item (or shift-click it in), one for the character; a first name is enough when only

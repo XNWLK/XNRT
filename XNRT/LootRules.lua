@@ -77,6 +77,44 @@ end
 X.On("LOOT_OPENED", function() X.After(0.1, X.ApplyLootRules) end)
 X.On("LOOT_CLOSED", function() said = {} end)
 
+-- [[ the group's loot method and threshold ]] (the group leader only, like the game's own menu)
+X.LOOT_METHOD_NAMES = {[0] = "Free for all", [1] = "Round robin", [2] = "Master loot", [3] = "Group loot", [4] = "Need before greed", [5] = "Personal loot"}
+-- the methods this client offers (the game's own list, else the classic five)
+function X.LootMethods()
+	local list = X.Try(C_PartyInfo.GetAvailableLootMethods)
+	local out = {}
+	for _, m in ipairs(type(list) == "table" and list or {}) do if X.LOOT_METHOD_NAMES[m] then out[#out + 1] = m end end
+	if #out == 0 then out = {3, 4, 2, 0, 1} end
+	return out
+end
+function X.CurrentLootMethod()
+	return X.Try(C_PartyInfo.GetLootMethod)
+end
+-- method: a number from X.LOOT_METHOD_NAMES; master: who loots (master loot only; default: me)
+function X.SetLootMethod(method, master)
+	if not UnitIsGroupLeader("player") then X.Print("only the group leader can change the loot method") return false end
+	if method == 2 then
+		master = master or X.Me()
+		C_PartyInfo.SetLootMethod(method, X.Short(master))
+	else
+		C_PartyInfo.SetLootMethod(method)
+	end
+	return true
+end
+-- any rarity, grey up: the game's menu stops at green, the game itself takes all of them
+function X.SetThreshold(quality)
+	if not UnitIsGroupLeader("player") then X.Print("only the group leader can change the loot threshold") return false end
+	SetLootThreshold(quality)
+	return true
+end
+-- who is master looter now (or nil)
+function X.MasterLooterName()
+	if X.CurrentLootMethod() ~= 2 then return nil end
+	if X.Try(IsMasterLooter) then return X.Me() end
+	for _, m in ipairs(X.Raid()) do if m.isML then return m.name end end
+	return nil
+end
+
 -- the lowest rarity a rule gives to another player: the master loot threshold must be at most that
 function X.LowestGivenQuality()
 	local rules = X.S().lootRules

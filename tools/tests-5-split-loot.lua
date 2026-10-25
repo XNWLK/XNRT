@@ -134,6 +134,43 @@ T.scene("combat log: on with the raid log, off after", function()
 	T.check("left on when XNRT did not turn it on", xn.combatLogging, true)
 end)
 
+T.scene("loot settings: method, master looter, threshold down to grey", function()
+	local ps = T.world({"Xn:WARLOCK", "Ann:PRIEST", "Bob:MAGE"})
+	local xn, ann = ps[1], ps[2]
+	local X = A(xn)
+	X.CreateTeam("Night Shift")
+	W.makeGroup({"Xn", "Ann", "Bob"})
+	W.advance(10)
+	W.lootMethod = 3
+	X.SetLootMethod(2) -- master loot, me
+	W.advance(1)
+	T.check("master loot", W.lootMethod, 2)
+	T.check("I am master looter", X.MasterLooterName(), "Xn-Stormreach")
+	X.SetLootMethod(2, "Ann-Stormreach")
+	W.advance(1)
+	T.check("Ann is master looter", A(ann).MasterLooterIsMe(), true)
+	T.check("seen from my side", X.MasterLooterName(), "Ann-Stormreach")
+	X.SetThreshold(0)
+	T.check("threshold grey", W.lootThreshold, 0)
+	X.SetThreshold(1)
+	T.check("threshold white", W.lootThreshold, 1)
+	T.check("Ann (not leader) can't change it", A(ann).SetThreshold(4), false)
+	T.check("still white", W.lootThreshold, 1)
+	X.SetLootMethod(0)
+	W.advance(1)
+	T.check("free for all", W.lootMethod, 0)
+	-- the buttons on the page
+	xn.env.SlashCmdList.XNRT("")
+	X.UI.Select("tools")
+	W.click(xn, "Loot rules")
+	W.advance(0.5)
+	W.click(xn, "Free for all")
+	W.click(xn, "Group loot")
+	W.advance(1)
+	T.check("method picked on the page", W.lootMethod, 3)
+	W.lootMethod, W.masterLooter, W.lootThreshold = nil, nil, nil
+end)
+
 T.scene("loot rules: grey left, green to a player, blue to me, epic by hand", function()
 	local ps = T.world({"Xn:WARLOCK", "Ann:PRIEST", "Bob:MAGE"})
 	local xn = ps[1]

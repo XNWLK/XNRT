@@ -170,11 +170,39 @@ local function build(panel)
 	lr.threshold = K.Label(lr, "", "GameFontHighlightSmall")
 	lr.threshold:SetPoint("TOPLEFT", 0, -60 - 7 * 30 - 8)
 	lr.threshold:SetWidth(UI.W - 20)
-	lr.setThreshold = K.Button(lr, "", 260, 22, function()
-		local q = X.LowestGivenQuality()
-		if q then X.Try(SetLootThreshold, math.max(2, q)) X.After(0.5, function() UI.Refresh(true) end) end
+	-- the group's loot settings (group leader): method, master looter, threshold down to grey
+	local gy = -60 - 7 * 30 - 34
+	lr.groupTitle = K.Label(lr, "Loot settings of the group", "GameFontNormal")
+	lr.groupTitle:SetPoint("TOPLEFT", 0, gy)
+	lr.groupNote = K.Label(lr, "", "GameFontDisableSmall")
+	lr.groupNote:SetPoint("LEFT", lr.groupTitle, "RIGHT", 10, 0)
+	local function later() X.After(0.6, function() UI.Refresh(true) end) end
+	lr.methodLabel = K.Label(lr, "Loot method", "GameFontHighlightSmall")
+	lr.methodLabel:SetPoint("TOPLEFT", 0, gy - 28)
+	lr.method = K.Button(lr, "", 170, 22, function(self)
+		local items = {}
+		local now = X.CurrentLootMethod()
+		for _, m in ipairs(X.LootMethods()) do
+			items[#items + 1] = {text = X.LOOT_METHOD_NAMES[m], checked = now == m, func = function() X.SetLootMethod(m, m == 2 and (X.MasterLooterName() or X.Me()) or nil) later() end}
+		end
+		K.Menu(self, items)
 	end)
-	lr.setThreshold:SetPoint("TOPLEFT", 0, -60 - 7 * 30 - 30)
+	lr.method:SetPoint("TOPLEFT", 90, gy - 24)
+	lr.masterLabel = K.Label(lr, "Master looter", "GameFontHighlightSmall")
+	lr.masterLabel:SetPoint("LEFT", lr.method, "RIGHT", 16, 0)
+	lr.master = K.Button(lr, "", 190, 22, function(self)
+		K.Menu(self, UI.PlayerMenuItems(function(name) X.SetLootMethod(2, name) later() end))
+	end)
+	lr.master:SetPoint("LEFT", lr.masterLabel, "RIGHT", 8, 0)
+	lr.thresholdLabel = K.Label(lr, "Threshold", "GameFontHighlightSmall")
+	lr.thresholdLabel:SetPoint("TOPLEFT", 0, gy - 56)
+	lr.thresholdButtons = {}
+	for q = 0, 4 do
+		local b = K.Button(lr, "", 96, 22, function() X.SetThreshold(q) later() end)
+		b:SetPoint("TOPLEFT", 90 + q * 100, gy - 52)
+		lr.thresholdButtons[q] = b
+	end
+	K.Tooltip(lr.thresholdButtons[0], "Grey and white", "The game's own menu stops at green; XNRT can set grey or white too (the same as typing the command).")
 
 	-- [[ versions ]]
 	local v = CreateFrame("Frame", nil, P)
@@ -327,9 +355,22 @@ local function refresh()
 			"|r.   Loot threshold: |cff" .. X.QUALITY_HEX[threshold or 2] .. (X.QUALITY_NAMES[threshold or 2] or "?") .. "|r." ..
 			((lowest and threshold and lowest < threshold) and ("  |cffff7777Your rules give " .. X.QUALITY_NAMES[lowest] .. " items to players, but the threshold is " ..
 				X.QUALITY_NAMES[threshold] .. ".|r") or ""))
-		local fix = lowest and threshold and lowest < threshold and lowest >= 2
-		lr.setThreshold:SetShown(fix and X.HasRaidPower())
-		if fix then lr.setThreshold:SetText("Set the loot threshold to " .. X.QUALITY_NAMES[lowest]) end
+		local leader = IsInGroup() and UnitIsGroupLeader("player")
+		lr.groupNote:SetText(not IsInGroup() and "(you are not in a group)" or (leader and "" or "(only the group leader can change these)"))
+		lr.method:SetText(method and X.LOOT_METHOD_NAMES[method] or "?")
+		lr.method:SetEnabled(leader)
+		local ml = method == 2
+		lr.masterLabel:SetShown(ml)
+		lr.master:SetShown(ml)
+		local who = X.MasterLooterName()
+		lr.master:SetText(who and X.Short(who) or "pick a player")
+		lr.master:SetEnabled(leader)
+		for q, b in pairs(lr.thresholdButtons) do
+			b:SetText((threshold == q and "> " or "") .. "|cff" .. X.QUALITY_HEX[q] .. X.QUALITY_NAMES[q] .. "|r" .. (threshold == q and " <" or ""))
+			b:SetEnabled(leader)
+		end
+		lr.thresholdLabel:SetShown(ml)
+		for _, b in pairs(lr.thresholdButtons) do b:SetShown(ml) end
 	else
 		local v = P.versions
 		local items = {}
