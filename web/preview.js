@@ -42,6 +42,15 @@
   var MARKS = { 1: ['★', '#f5d742'], 2: ['●', '#ff8c1a'], 3: ['◆', '#c85ce6'], 4: ['▲', '#3fd93f'],
     5: ['☾', '#aac8e8'], 6: ['■', '#3d8bff'], 7: ['✖', '#ff3b3b'], 8: ['☠', '#f2f2f2'] };
   function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  // a game texture path -> one of WoW's images in web/icons.js (raid marks, item icons), or null
+  var ICONS = window.XNRT_ICONS || {};
+  function iconFor(path) {
+    path = String(path || '');
+    var m = /RaidTargetingIcon_(\d)/.exec(path);
+    if (m) return ICONS['raidmark_' + m[1]] || null;
+    var name = path.split(/[\\/]/).pop().toLowerCase();
+    return ICONS[name] || null;
+  }
   function markup(text) {
     var out = '', open = 0, i = 0, s = String(text);
     while (i < s.length) {
@@ -52,9 +61,13 @@
       if (c === '|' && s[i + 1] === 'r') { if (open > 0) { out += '</span>'; open--; } i += 2; continue; }
       if (c === '|' && s[i + 1] === 'T') {
         var end = s.indexOf('|t', i);
-        var tex = s.substring(i, end < 0 ? s.length : end);
-        var m = /RaidTargetingIcon_(\d)/.exec(tex);
-        if (m && MARKS[m[1]]) out += '<span class="mark" style="color:' + MARKS[m[1]][1] + '">' + MARKS[m[1]][0] + '</span>';
+        var tex = s.substring(i + 2, end < 0 ? s.length : end);
+        var parts = tex.split(':');
+        var size = Number(parts[1]) || 14;
+        var img = iconFor(parts[0]);
+        var m = /RaidTargetingIcon_(\d)/.exec(parts[0]);
+        if (img) out += '<img class="icon" alt="" src="' + img + '" style="width:' + size + 'px;height:' + size + 'px">';
+        else if (m && MARKS[m[1]]) out += '<span class="mark" style="color:' + MARKS[m[1]][1] + '">' + MARKS[m[1]][0] + '</span>';
         i = end < 0 ? s.length : end + 2; continue;
       }
       if (c === '\n') { out += '<br>'; i++; continue; }

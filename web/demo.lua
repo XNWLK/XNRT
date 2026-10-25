@@ -24,10 +24,14 @@ local ITEMS = {
 	[30007] = {"Hyjal Tier Token: Hands", 4}, [30008] = {"Sash of the Night Sentinel", 4}, [30009] = {"Blade of Burning Roots", 5},
 	[30010] = {"Onyxia Hide Backpack", 4}, [30011] = {"Head of Onyxia", 4}, [30012] = {"Dragonslayer's Signet", 4},
 	[30013] = {"Mournwhisper Veil", 4}, [30014] = {"Barrow Tier Token: Head", 4},
-	[13444] = {"Major Mana Potion", 1}, [13446] = {"Major Healing Potion", 1}, [13457] = {"Greater Fire Protection Potion", 1},
-	[13512] = {"Flask of Supreme Power", 1}, [13511] = {"Flask of Distilled Wisdom", 1}, [6265] = {"Soul Shard", 1}, [5512] = {"Healthstone", 1},
+	-- consumables with their real icon names (the preview shows the game's icons for these)
+	[13444] = {"Major Mana Potion", 1, "inv_potion_76"}, [13446] = {"Major Healing Potion", 1, "inv_potion_54"},
+	[13457] = {"Greater Fire Protection Potion", 1, "inv_potion_24"}, [13512] = {"Flask of Supreme Power", 1, "inv_potion_41"},
+	[13511] = {"Flask of Distilled Wisdom", 1, "inv_potion_97"}, [6265] = {"Soul Shard", 1, "inv_misc_gem_amethyst_02"},
+	[5512] = {"Healthstone", 1, "inv_stone_04"}, [5634] = {"Free Action Potion", 1, "inv_potion_04"},
+	[3387] = {"Limited Invulnerability Potion", 1, "inv_potion_62"},
 }
-for id, it in pairs(ITEMS) do W.items[id] = {name = it[1], q = it[2]} end
+for id, it in pairs(ITEMS) do W.items[id] = {name = it[1], q = it[2], icon = it[3]} end
 
 -- 20 players; the first five have XNRT
 local SPECS = {
@@ -235,7 +239,7 @@ ps[11].auras = {"Arcane Brilliance"} -- Rook forgot everything
 ps[17].auras = {"Well Fed", "Prayer of Fortitude"}
 xn.bags = {{id = 6265, count = 28}, {id = 13444, count = 6}, {id = 13512, count = 3}, {id = 5512, count = 1}}
 ann.bags = {{id = 13444, count = 9}, {id = 13511, count = 2}, {id = 13446, count = 4}}
-tor.bags = {{id = 13446, count = 10}, {id = 13457, count = 5}}
+tor.bags = {{id = 13446, count = 10}, {id = 13457, count = 5}, {id = 5634, count = 2}}
 ps[4].bags = {{id = 13444, count = 4}, {id = 13512, count = 1}}
 ps[5].bags = {{id = 13444, count = 2}}
 X.BuffCheck()

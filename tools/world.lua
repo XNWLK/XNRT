@@ -401,14 +401,15 @@ function W.newPlayer(name, class, opts)
 		GetContainerNumSlots = function(bag) if bag == 0 then return #p.bags end return 0 end,
 		GetContainerItemInfo = function(bag, slot)
 			local b = bag == 0 and p.bags[slot]
-			if b then return {itemID = b.id, stackCount = b.count, hyperlink = W.link(b.id)} end
+			if b then local it = W.items[b.id] return {itemID = b.id, stackCount = b.count, hyperlink = W.link(b.id), iconFileID = it and it.icon and ("Interface\\Icons\\" .. it.icon)} end
 		end,
 	}
 	env.C_Item = {
 		GetItemInfo = function(x)
 			local id = type(x) == "number" and x or tonumber(tostring(x):match("item:(%d+)"))
+			if not id then for i, v in pairs(W.items) do if v.name == x then id = i end end end -- by name, like a cached item
 			local it = id and W.items[id]
-			if it then return it.name, W.link(id), it.q end
+			if it then return it.name, W.link(id), it.q, 60, 0, "", "", 1, "", it.icon and ("Interface\\Icons\\" .. it.icon) end
 		end,
 		GetItemQualityByID = function(id) local it = W.items[id] return it and it.q end,
 		GetItemCount = function(id) local n = 0 for _, b in ipairs(p.bags) do if b.id == id then n = n + b.count end end return n end,
