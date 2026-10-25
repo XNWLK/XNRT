@@ -49,6 +49,7 @@ run(fs.readFileSync(path.join(__dirname, 'world.lua'), 'utf8'), '@world.lua');
 for (const f of files) { setString('__src', fs.readFileSync(path.join(ROOT, 'XNRT', f), 'utf8')); run(`W.source(${JSON.stringify(f)}, __src)`, '=src'); }
 run(`W.addonFiles({${files.map(f => JSON.stringify(f)).join(',')}})`, '=files');
 setString('FILTER', process.argv[2] || '');
+setString('DEMO_SRC', fs.readFileSync(path.join(ROOT, 'web', 'demo.lua'), 'utf8')); // the preview's demo raid, for checks of it
 for (const f of fs.readdirSync(__dirname).filter(f => /^tests.*\.lua$/.test(f)).sort())
   run(fs.readFileSync(path.join(__dirname, f), 'utf8'), '@' + f);
 const out = run('return T.report()', '=report');

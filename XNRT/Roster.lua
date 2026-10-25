@@ -96,7 +96,8 @@ end
 -- leaders and officers add everyone they raid with (class known) to the members list
 local function addRaidMembers()
 	local team = X.Team()
-	if not team or not X.IsLead(team) then return end
+	-- only the player recording the raid adds them (two writers at once would lose each other's changes)
+	if not team or not X.IsLead(team) or (IsInGroup() and X.IsRecorder and not X.IsRecorder(team)) then return end
 	local members = X.Members(team)
 	local new = {}
 	for _, m in ipairs(X.Raid()) do

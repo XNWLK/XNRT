@@ -10,7 +10,7 @@ function T.scene(title, fn)
 	if FILTER ~= "" and not title:find(FILTER, 1, true) then return end
 	local before = #W.errors
 	local started = os.clock()
-	local ok, e = pcall(fn)
+	local ok, e = xpcall(fn, function(m) return debug.traceback(m, 2) end)
 	T.times = T.times or {}
 	T.times[#T.times + 1] = string.format("%6.1fs  %s", os.clock() - started, title)
 	if not ok then T.fail = T.fail + 1 T.results[#T.results + 1] = "FAIL " .. title .. ": " .. tostring(e) end

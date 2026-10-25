@@ -17,6 +17,8 @@ Assign.lua
 Warlock.lua
 Log.lua
 LootRules.lua
+Reserves.lua
+Lockouts.lua
 Checks.lua
 Tools.lua
 UIKit.lua
@@ -24,5 +26,6 @@ UI.lua
 UIRoster.lua
 UIAssign.lua
 UILog.lua
+UIReserves.lua
 UITools.lua
 UITeam.lua

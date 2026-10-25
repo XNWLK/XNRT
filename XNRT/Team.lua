@@ -15,6 +15,9 @@ local DEFAULTS = {
 	markOrder = {8, 7, 6, 5, 4, 3, 2, 1},
 	markModifier = "NONE",    -- NONE (key binding only), ALT, CTRL, SHIFT
 	historyRecent = 15,       -- raid logs every raid member receives automatically
+	shareLockouts = true,     -- send my characters' raid lockouts to the group
+	assignmentCheck = true,   -- leaders: raiders confirm their assignments with "Got it"; everyone: show that button
+	pullFlash = true,         -- show my assignment big on screen when a boss is pulled
 	combatLog = true,         -- leaders and officers: write the game's combat log while a raid log runs (Warcraft Logs)
 	advancedLog = true,       -- and turn on Advanced Combat Logging for it
 	lootRules = {enabled = false, raidOnly = true, [0] = {act = "leave"}, [1] = {act = "leave"}, [2] = {act = "leave"},

@@ -49,7 +49,7 @@ function UI.Refresh(now)
 	if now then run() else X.Debounce("ui", 0.15, run) end
 end
 for _, e in ipairs({"XNRT_DOC", "XNRT_TEAM", "XNRT_LOG", "XNRT_PEERS", "XNRT_SUMMONS", "XNRT_BUFFCHECK", "XNRT_CONSUMABLES",
-	"XNRT_MOVER", "XNRT_BREAK", "GROUP_ROSTER_UPDATE", "XNRT_INVITES", "PARTY_LOOT_METHOD_CHANGED"}) do
+	"XNRT_MOVER", "XNRT_BREAK", "GROUP_ROSTER_UPDATE", "XNRT_INVITES", "PARTY_LOOT_METHOD_CHANGED", "XNRT_ACKS", "XNRT_LOCKOUTS", "XNRT_RESERVES"}) do
 	X.On(e, function() UI.Refresh() end)
 end
 
@@ -152,16 +152,29 @@ local function buildReminder()
 	end)
 	local pos = XNRTDB.settings.reminder.pos
 	if pos and pos[1] then reminder:ClearAllPoints() reminder:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) end
+	-- the boss's picture from the game's encounter journal
+	reminder.portrait = reminder:CreateTexture(nil, "ARTWORK")
+	reminder.portrait:SetSize(64, 32)
+	reminder.portrait:SetPoint("TOPLEFT", 6, -4)
 	reminder.title = K.Label(reminder, "", "GameFontNormal")
 	reminder.title:SetPoint("TOPLEFT", 8, -6)
 	reminder.title:SetPoint("RIGHT", -24, 0)
 	reminder.body = K.Label(reminder, "", "GameFontHighlightSmall")
-	reminder.body:SetPoint("TOPLEFT", 8, -24)
+	reminder.body:SetPoint("TOPLEFT", 8, -40)
 	reminder.body:SetWidth(254)
 	reminder.body:SetJustifyV("TOP")
 	local hide = K.Button(reminder, "-", 18, 16, function() XNRTDB.settings.reminder.shown = false UI.UpdateReminder() X.Print("reminder hidden - /xnrt reminder shows it again") end)
 	hide:SetPoint("TOPRIGHT", -4, -4)
 	K.Tooltip(hide, "Hide the reminder", "/xnrt reminder shows it again")
+	-- "Got it": tells the raid leader you have seen your assignments for this boss
+	reminder.gotIt = K.Button(reminder, "Got it", 70, 18, function()
+		local team, up = X.Team(), X.UpNext(X.Team())
+		if team and up then X.Ack(team, up.raid, up.boss) end
+		UI.UpdateReminder()
+	end)
+	reminder.gotIt:SetPoint("BOTTOMRIGHT", -6, 6)
+	reminder.seen = K.Label(reminder, "|cff33ff33seen|r", "GameFontHighlightSmall")
+	reminder.seen:SetPoint("BOTTOMRIGHT", -8, 8)
 end
 function UI.UpdateReminder()
 	local team = X.Team()
@@ -173,9 +186,16 @@ function UI.UpdateReminder()
 	local bossName = up.boss
 	for _, b in ipairs(raid and raid.bosses or {}) do if b.key == up.boss then bossName = b.name end end
 	if up.boss == X.GENERAL then bossName = "Whole raid" elseif up.boss == X.TRASH then bossName = "Trash" end
-	reminder.title:SetText("Up next: |cffffffff" .. bossName .. "|r")
+	local portrait = X.BossPortrait(up.raid, up.boss)
+	reminder.portrait:SetTexture(portrait)
+	reminder.portrait:SetShown(portrait ~= nil)
+	reminder.title:ClearAllPoints()
+	reminder.title:SetPoint("TOPLEFT", portrait and 76 or 8, -6)
+	reminder.title:SetPoint("RIGHT", -24, 0)
+	reminder.title:SetText("Up next:\n|cffffffff" .. bossName .. "|r")
 	local lines = {}
-	for _, job in ipairs(X.MyAssignments(team, up.raid, up.boss)) do
+	local mine = X.MyAssignments(team, up.raid, up.boss)
+	for _, job in ipairs(mine) do
 		local others = {}
 		for _, n in ipairs(job.with or {}) do if n ~= X.Me() then others[#others + 1] = X.Short(n) end end
 		lines[#lines + 1] = X.MarkIcon(job.mark) .. " |cffffd100" .. (job.task or "") .. "|r" ..
@@ -185,10 +205,60 @@ function UI.UpdateReminder()
 	local note = X.Assignment(team, up.raid, up.boss).note
 	if note and note ~= "" then lines[#lines + 1] = " " lines[#lines + 1] = note end
 	reminder.body:SetText(table.concat(lines, "\n"))
-	reminder:SetHeight(32 + reminder.body:GetStringHeight())
+	local asked = up.check and #mine > 0 and X.S().assignmentCheck
+	local acked = asked and X.HasAcked(team, up.raid, up.boss, X.Me())
+	reminder.gotIt:SetShown(asked and not acked)
+	reminder.seen:SetShown(acked)
+	reminder:SetHeight(48 + reminder.body:GetStringHeight() + (asked and 22 or 0))
 	reminder:Show()
 end
 X.On("XNRT_DOC", function(_, key) if key == "next" or key:sub(1, 2) == "a:" then X.Debounce("reminder", 0.3, UI.UpdateReminder) end end)
+X.On("XNRT_ACKS", function() X.Debounce("reminder", 0.1, UI.UpdateReminder) end)
+
+-- [[ pull reminder ]] when a boss is pulled, your assignment for it shows big in the middle of the screen for a few
+-- seconds (setting "pullFlash")
+local flash
+function UI.FlashAssignments(raidKey, bossKey)
+	local team = X.Team()
+	if not team or not X.S().pullFlash then return end
+	local mine = X.MyAssignments(team, raidKey, bossKey)
+	if #mine == 0 then return end
+	if not flash then
+		flash = CreateFrame("Frame", "XNRTPullFlash", UIParent)
+		flash:SetSize(600, 120)
+		flash:SetPoint("TOP", 0, -170)
+		flash:SetFrameStrata("HIGH")
+		flash.text = flash:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+		flash.text:SetPoint("TOP")
+		flash.text:SetWidth(600)
+		flash.text:SetJustifyH("CENTER")
+		flash:SetScript("OnUpdate", function(self, elapsed)
+			self.left = (self.left or 0) - elapsed
+			if self.left <= 0 then self:Hide() return end
+			self:SetAlpha(math.min(1, self.left / 1))
+		end)
+	end
+	local lines = {}
+	for _, job in ipairs(mine) do lines[#lines + 1] = X.MarkIcon(job.mark, 28) .. " " .. (job.task or "") end
+	flash.text:SetText(table.concat(lines, "\n"))
+	flash.left = 5
+	flash:SetAlpha(1)
+	flash:Show()
+end
+X.On("ENCOUNTER_START", function(encID, name)
+	encID, name = X.Plain(encID), X.Plain(name)
+	local team = X.Team()
+	if not team then return end
+	local raid, boss = X.BossByEncounter(encID)
+	if not boss and name then
+		for _, r in ipairs(X.RaidList(team)) do
+			for _, b in ipairs(r.bosses) do if b.name == name then raid, boss = r, b end end
+		end
+	end
+	if raid and boss then UI.FlashAssignments(raid.key, boss.key) return end
+	local up = X.UpNext(team)
+	if up then UI.FlashAssignments(up.raid, up.boss) end
+end)
 X.On("GROUP_ROSTER_UPDATE", function() X.Debounce("reminder", 1, UI.UpdateReminder) end)
 X.On("XNRT_TEAM", function() X.Debounce("reminder", 0.3, UI.UpdateReminder) end)
 

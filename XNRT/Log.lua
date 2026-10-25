@@ -244,6 +244,9 @@ X.On("ENCOUNTER_END", function(id, name, difficulty, size, success)
 	local raidKey, bossKey
 	editLog(function(log)
 		local b = bossEntry(log, id, name)
+		-- every attempt with its start and end (the timeline shows them)
+		b.tries = b.tries or {}
+		b.tries[#b.tries + 1] = {s = start, e = X.Now(), k = killed or nil}
 		if killed then
 			b.killed = X.Now()
 			b.dur = X.Now() - start
@@ -265,8 +268,9 @@ X.On("ENCOUNTER_END", function(id, name, difficulty, size, success)
 		local log = X.Doc(current.team, current.key)
 		X.Print(name .. " killed" .. (log and log.cleared and (" - raid cleared in " .. X.Clock((log.lastKill or 0) - (log.firstPull or log.started))) or ""))
 		X.Fire("XNRT_BOSS_KILLED", raidKey, bossKey)
-		readReport(current.team, current.key, id, name, X.Now() - start)
 	end
+	-- a fight report for every attempt, wipes too
+	readReport(current.team, current.key, id, name, X.Now() - start, killed)
 end)
 
 -- [[ loot ]] "Name receives loot: [Item]." - master loot, free for all and won rolls all end in this message
@@ -405,6 +409,9 @@ local function doReadReport()
 			if full and amount then
 				players[full] = players[full] or {c = src.classFilename}
 				players[full][metric[1]] = math.floor(amount + 0.5)
+				-- when in the fight they died (deaths only)
+				local died = metric[1] == "x" and X.Plain(src.deathTimeSeconds)
+				if died and died > 0 and amount > 0 then players[full].dt2 = math.floor(died + 0.5) end
 			end
 		end
 		dur = dur or (session and X.Plain(session.durationSeconds))
@@ -414,11 +421,18 @@ local function doReadReport()
 	local log = X.Doc(team, r.logKey)
 	if not log then return end
 	local repKey = "rep:" .. r.logKey:sub(5) .. ":" .. ((#X.DocKeys(team, "rep:" .. r.logKey:sub(5) .. ":")) + 1)
+	-- who died first
+	local first, firstT
+	for name, p in pairs(players) do
+		if p.dt2 and (not firstT or p.dt2 < firstT) then first, firstT = name, p.dt2 end
+	end
 	X.EditDoc(team, repKey, function(d)
 		d.boss = r.name
 		d.id = r.id
 		d.dur = dur or r.dur
 		d.t = X.Now()
+		d.kill = r.killed and true or false
+		d.first = first and {name = first, t = firstT} or nil
 		d.players = players
 	end, true) -- reports are not pushed; raiders ask for them when they open one
 	X.EditDoc(team, r.logKey, function(l)
@@ -428,8 +442,8 @@ local function doReadReport()
 	end)
 	X.Fire("XNRT_LOG")
 end
-readReport = function(team, logKey, id, name, dur)
-	reportWaiting = {team = team, logKey = logKey, id = id, name = name, dur = dur}
+readReport = function(team, logKey, id, name, dur, killed)
+	reportWaiting = {team = team, logKey = logKey, id = id, name = name, dur = dur, killed = killed}
 	if not InCombatLockdown() then X.After(2, doReadReport) end
 end
 X.On("PLAYER_REGEN_ENABLED", function() if reportWaiting then X.After(2, doReadReport) end end)
@@ -470,7 +484,7 @@ X.On("GROUP_ROSTER_UPDATE", function() X.Debounce("combatlog", 5, X.UpdateCombat
 -- missing from it, so the list always ends up with all of them.
 local function healIndex()
 	local team = X.Team()
-	if not team or not X.IsLead(team) then return end
+	if not team or not X.IsLead(team) or (IsInGroup() and not X.IsRecorder(team)) then return end
 	local idx = X.Doc(team, "logindex")
 	local listed = {}
 	for _, e in ipairs(idx and idx.list or {}) do listed[e.key] = true end
@@ -533,4 +547,40 @@ function X.HistoryPlayers(team)
 		for name in pairs(e.log.att or {}) do set[X.MainOf(name, team)] = true end
 	end
 	return X.Keys(set)
+end
+
+-- [[ performance trends ]] (shown to raid leaders only) a player's damage and healing per second in each kill's fight
+-- report, oldest first: {{t, boss, dps, hps}}
+function X.PlayerTrend(team, name)
+	team = team or X.Team()
+	local out = {}
+	for _, key in ipairs(X.DocKeys(team, "rep:")) do
+		local rep = X.Doc(team, key)
+		local p = rep and rep.players and rep.players[name]
+		if p and rep.dur and rep.dur > 0 and rep.kill ~= false then
+			out[#out + 1] = {t = rep.t or 0, boss = rep.boss, dps = (p.d or 0) / rep.dur, hps = (p.h or 0) / rep.dur}
+		end
+	end
+	table.sort(out, function(a, b) return a.t < b.t end)
+	return out
+end
+-- who got better: the last three kills against the three before (damage + healing per second), best first
+function X.MostImproved(team)
+	team = team or X.Team()
+	local names = {}
+	for _, key in ipairs(X.DocKeys(team, "rep:")) do
+		local rep = X.Doc(team, key)
+		for n in pairs(rep and rep.players or {}) do names[n] = true end
+	end
+	local out = {}
+	for n in pairs(names) do
+		local trend = X.PlayerTrend(team, n)
+		if #trend >= 6 then
+			local function avg(from, to) local s = 0 for i = from, to do s = s + trend[i].dps + trend[i].hps end return s / (to - from + 1) end
+			local before, after = avg(#trend - 5, #trend - 3), avg(#trend - 2, #trend)
+			if before > 0 then out[#out + 1] = {name = n, change = (after - before) / before, now = after} end
+		end
+	end
+	table.sort(out, function(a, b) return a.change > b.change end)
+	return out
 end

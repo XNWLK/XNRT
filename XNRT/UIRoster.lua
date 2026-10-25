@@ -390,7 +390,8 @@ local function refresh()
 			if name then
 				local m = raidMap[name]
 				local class = (m and m.class) or X.ClassOf(name, t)
-				local text = X.ColorName(name, class)
+				local role = X.RoleOf(name, t)
+				local text = X.ClassIcon(class, 14) .. " " .. X.ColorName(name, class) .. (role ~= "dps" and (" " .. X.RoleIcon(role, 12)) or "")
 				if view ~= "raid" and not m then text = "|cff777777" .. X.Short(name) .. "|r" end
 				if m and not m.online then text = text .. " |cff777777offline|r" end
 				if m and m.rank == 2 then text = text .. " |cffffd100L|r" elseif m and m.rank == 1 then text = text .. " |cffaaaaaaA|r" end
@@ -434,9 +435,9 @@ local function refresh()
 		names = X.SortByClass(names, t, function(n) return (members[n] and members[n].class) or (raidMap[n] and raidMap[n].class) end)
 		for _, name in ipairs(names) do
 			local m = members[name] or {}
-			local text = X.ColorName(name, m.class or (raidMap[name] and raidMap[name].class))
+			local text = X.IconName(name, m.class or (raidMap[name] and raidMap[name].class))
 			local role = X.RoleOf(name, t)
-			if role ~= "dps" then text = text .. (role == "tank" and " |cffc69b6dtank|r" or " |cff33ff99healer|r") end
+			if role ~= "dps" then text = text .. " " .. X.RoleIcon(role, 12) .. (role == "tank" and " |cffc69b6dtank|r" or " |cff33ff99healer|r") end
 			if m.main then text = text .. " |cff999999alt of " .. X.Short(m.main) .. "|r" end
 			if m.note then text = text .. " |cff777777" .. m.note .. "|r" end
 			if raidMap[name] then text = "|cff33ff33+|r " .. text end

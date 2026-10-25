@@ -156,6 +156,31 @@ end
 function X.ColorName(full, class)
 	return "|cff" .. X.ClassHex(class) .. X.Short(full) .. "|r"
 end
+-- [[ icons ]] the game's class icons, a symbol per role, item icons
+local CLASS_FILE = {WARRIOR = "Warrior", ROGUE = "Rogue", HUNTER = "Hunter", MAGE = "Mage", WARLOCK = "Warlock",
+	PRIEST = "Priest", DRUID = "Druid", SHAMAN = "Shaman", PALADIN = "Paladin"}
+function X.ClassIcon(class, size)
+	if not class or not CLASS_FILE[class] then return "" end
+	size = size or 14
+	return "|TInterface\\Icons\\ClassIcon_" .. CLASS_FILE[class] .. ":" .. size .. ":" .. size .. "|t"
+end
+local ROLE_ICON = {tank = "Ability_Warrior_DefensiveStance", healer = "Spell_Holy_FlashHeal", dps = "Ability_DualWield"}
+function X.RoleIcon(role, size)
+	if not role or not ROLE_ICON[role] then return "" end
+	size = size or 12
+	return "|TInterface\\Icons\\" .. ROLE_ICON[role] .. ":" .. size .. ":" .. size .. "|t"
+end
+-- class icon + the name in its class colour
+function X.IconName(full, class)
+	return X.ClassIcon(class) .. " " .. X.ColorName(full, class)
+end
+-- an item's icon (the game knows it once the item has been seen)
+function X.ItemIcon(id, size)
+	size = size or 16
+	local icon = id and C_Item and C_Item.GetItemIconByID and X.Try(C_Item.GetItemIconByID, id)
+	return "|T" .. (icon or "Interface\\Icons\\INV_Misc_QuestionMark") .. ":" .. size .. ":" .. size .. "|t"
+end
+
 -- guesses a class from text like "warlock", "Lock", "mage"
 local CLASS_WORDS = {warrior = "WARRIOR", warr = "WARRIOR", rogue = "ROGUE", hunter = "HUNTER", hunt = "HUNTER",
 	mage = "MAGE", warlock = "WARLOCK", lock = "WARLOCK", priest = "PRIEST", druid = "DRUID", shaman = "SHAMAN",

@@ -72,9 +72,13 @@ local function build(panel)
 
 	-- main part
 	local mx = 214
+	-- the boss's picture from the game's encounter journal
+	P.portrait = P:CreateTexture(nil, "ARTWORK")
+	P.portrait:SetSize(56, 28)
+	P.portrait:SetPoint("TOPLEFT", mx, 0)
 	P.title = K.Label(P, "", "GameFontNormalLarge")
 	P.title:SetPoint("TOPLEFT", mx, -2)
-	P.title:SetWidth(300)
+	P.title:SetWidth(260)
 	P.title:SetWordWrap(false)
 	P.upBtn = K.Button(P, "Make this up next", 130, 22, function()
 		local raid = currentRaid()
@@ -137,6 +141,17 @@ local function build(panel)
 		K.Menu(self, items)
 	end)
 	P.addRow:SetPoint("TOPLEFT", mx, -48 - ROWS * 24 - 2)
+	P.autoBtn = K.Button(P, "Auto-fill", 90, 20, function()
+		local raid = currentRaid()
+		if not raid or not pageKey then return end
+		local n = X.AutoFill(team(), raid.key, pageKey)
+		X.Print(n > 0 and ("filled " .. n .. " empty row" .. (n == 1 and "" or "s") .. " by role and class") or "no empty row could be filled (rows with players stay as they are)")
+	end)
+	P.autoBtn:SetPoint("LEFT", P.addRow, "RIGHT", 6, 0)
+	K.Tooltip(P.autoBtn, "Auto-fill", "Fills the empty rows: tank rows with your tanks, heal rows with healers, curses with warlocks, decurse with mages and druids, interrupts with rogues and warriors ... Players come from the raid (else the sign-ups). Rows that already have players stay as they are.")
+	P.seen = K.Label(P, "", "GameFontHighlightSmall")
+	P.seen:SetPoint("LEFT", P.autoBtn, "RIGHT", 12, 0)
+	P.seen:SetWidth(440)
 	P.noteLabel = K.Label(P, "Note (everyone sees it on their reminder)", "GameFontNormalSmall")
 	P.noteLabel:SetPoint("TOPLEFT", mx, -48 - ROWS * 24 - 28)
 	P.note = K.TextArea(P, 666, 86, function(text)
@@ -148,10 +163,22 @@ local function build(panel)
 	P.note:SetPoint("TOPLEFT", mx, -48 - ROWS * 24 - 42)
 end
 
-local function whoText(who)
+local READY = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12|t"
+local WAITING = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:12:12|t"
+-- the players of a row: class icon and name; for leaders and officers a tick once the player pressed "Got it"
+local function whoText(who, marks)
 	if not who or #who == 0 then return "|cff777777click to add players|r" end
 	local out = {}
-	for _, n in ipairs(who) do out[#out + 1] = n == "*" and "|cffffd100everyone|r" or X.ColorName(n, X.ClassOf(n)) end
+	for _, n in ipairs(who) do
+		if n == "*" then out[#out + 1] = "|cffffd100everyone|r"
+		else
+			local mark = ""
+			if marks then
+				if marks.seen[n] then mark = READY .. " " elseif marks.addon[n] then mark = WAITING .. " " end
+			end
+			out[#out + 1] = mark .. X.IconName(n, X.ClassOf(n))
+		end
+	end
 	return table.concat(out, ", ")
 end
 
@@ -177,7 +204,32 @@ local function refresh()
 		for _, row in ipairs(P.rows) do row:Hide() end
 		return
 	end
+	local portrait = X.BossPortrait(raid.key, pageKey)
+	P.portrait:SetTexture(portrait)
+	P.portrait:SetShown(portrait ~= nil)
+	P.title:ClearAllPoints()
+	P.title:SetPoint("TOPLEFT", P.portrait, portrait and "TOPRIGHT" or "TOPLEFT", portrait and 8 or 0, -2)
 	P.title:SetText(pageName(raid, pageKey))
+	P.autoBtn:SetShown(editing)
+	-- who has seen their assignments for this boss ("Got it" on the reminder)
+	local marks
+	if editing and X.S().assignmentCheck and pageKey ~= X.GENERAL and pageKey ~= X.TRASH then
+	marks = {seen = {}, addon = {}}
+	local total, seen, waiting = 0, 0, {}
+	local assigned = X.AssignedPlayers(t, raid.key, pageKey)
+	assigned[X.Me()] = nil -- your own "Got it" does not matter here
+	for n in pairs(assigned) do
+		local hasAddon = X.PeerVersion(n) ~= nil
+		marks.addon[n] = hasAddon
+		if X.HasAcked(t, raid.key, pageKey, n) then marks.seen[n] = true seen = seen + 1 total = total + 1
+		elseif hasAddon then total = total + 1 waiting[#waiting + 1] = X.Short(n) end
+	end
+	table.sort(waiting)
+	P.seen:SetText(total > 0 and (READY .. " seen by " .. seen .. " of " .. total .. (#waiting > 0 and ("  |cff999999waiting: " .. table.concat(waiting, ", ") .. "|r") or "")) or "")
+	else
+	P.seen:SetText("")
+	end
+	P.marks = marks
 	P.upBtn:SetShown(editing)
 	P.postBtn:SetShown(editing)
 	P.copyBtn:SetShown(editing)
@@ -204,7 +256,7 @@ local function refresh()
 			local save = function() local v = row.task:GetText() edit(function(d) if d.rows[idx] and d.rows[idx].task ~= v then d.rows[idx].task = v else return false end end) end
 			row.task:SetScript("OnEnterPressed", function(self) self:ClearFocus() save() end)
 			row.task:SetScript("OnEditFocusLost", save)
-			row.who:SetLabel(whoText(r.who))
+			row.who:SetLabel(whoText(r.who, P.marks))
 			row.who:SetScript("OnClick", function(self, button)
 				if not editing then return end
 				if button == "RightButton" then edit(function(d) d.rows[idx].who = {} end) return end

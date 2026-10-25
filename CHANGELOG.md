@@ -2,6 +2,20 @@
 
 ## v0.2.0
 
+- Soft reserve (new Reserves tab): each raider reserves up to 1-3 items of a raid from the game's loot list; everyone
+  sees all reserves; leaders lock and clear. When a reserved item drops, the master looter gets a panel to give it to
+  the reserver or roll among several. Loot rules never hand out a reserved item on their own.
+- Lockouts (Tools > Lockouts): who is saved to which raid, alts included - each XNRT user shares every character of
+  their account. Can be turned off.
+- Assignment check: raiders press "Got it" on their reminder; the Assignments page shows who has seen theirs and who
+  not yet. Asked again when the page changes. Can be turned off.
+- Pull reminder: when a boss is pulled, your assignment shows big on screen for a few seconds. Can be turned off.
+- Fight reports for wipes too, with who died first; every attempt of a boss can be opened.
+- Auto-fill: fills the empty rows of a boss page by role and class (tanks, healers, curses, decurse, interrupts ...).
+- Buff and consumable checks are saved in the raid log; History shows who keeps missing flasks or food.
+- Raid leaders see each player's damage or healing per kill as a chart in History, and who improved most.
+- Looks: class and role icons next to names, item icons in loot lists, lists with columns and headers, a timeline of
+  the raid night, boss pictures from the game's journal on the assignment page and the reminder.
 - Split the raid: one click makes a layout of two equally strong raids (groups 1-2 stay with you, groups 3-4 go with
   the player you pick): tanks, healers and damage dealers spread, classes spread, strength balanced from the fight
   reports. Each raid leader invites their half (Tools > Invites). Members have a role (tank, healer, damage).

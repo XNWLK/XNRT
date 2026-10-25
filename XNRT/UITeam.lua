@@ -92,10 +92,17 @@ local function build(panel)
 	K.Tooltip(P.combatLog, "Combat log", "Leaders and officers: when a raid log starts (also with 'Start a log here') the game writes its combat log to Logs\\WoWCombatLog*.txt for the Warcraft Logs uploader; it stops when the raid is over.")
 	P.advancedLog = K.Check(P, "Turn on Advanced Combat Logging for it (Warcraft Logs needs it)", function(v) X.S().advancedLog = v end)
 	P.advancedLog:SetPoint("TOPLEFT", sx, line())
+	P.shareLocks = K.Check(P, "Share my characters' raid lockouts with the raid", function(v) X.S().shareLockouts = v if v then X.ShareLockouts() end end)
+	P.shareLocks:SetPoint("TOPLEFT", sx, line())
+	P.ackCheck = K.Check(P, "Assignment check: raiders confirm theirs with \"Got it\"", function(v) X.S().assignmentCheck = v UI.UpdateReminder() end)
+	P.ackCheck:SetPoint("TOPLEFT", sx, line())
+	K.Tooltip(P.ackCheck, "Assignment check", "Leaders and officers: when you make a boss up next, raiders get a \"Got it\" button on their reminder, and the Assignments page shows who has pressed it. Raiders: turn this off to hide the button.")
+	P.pullFlash = K.Check(P, "Show my assignment big on screen when a boss is pulled", function(v) X.S().pullFlash = v end)
+	P.pullFlash:SetPoint("TOPLEFT", sx, line())
 	P.debug = K.Check(P, "Debug messages", function(v) X.S().debug = v end)
-	P.debug:SetPoint("TOPLEFT", sx, line(40))
+	P.debug:SetPoint("TOPLEFT", sx, line(30))
 	P.about = K.Label(P, "", "GameFontDisableSmall")
-	P.about:SetPoint("TOPLEFT", sx, line(120))
+	P.about:SetPoint("TOPLEFT", sx, line(70))
 	P.about:SetWidth(420)
 	P.forget = K.Button(P, "Remove this team from my XNRT", 230, 22, function()
 		local t = team()
@@ -139,7 +146,7 @@ local function refresh()
 			local role = X.Role(t, n)
 			items[#items + 1] = {name = n, role = role, owner = n == d.owner,
 				text = (role == "leader" and "|cffff9933leader|r " or role == "officer" and "|cff66ccffofficer|r " or "|cff777777raider|r ") ..
-					X.ColorName(n, X.ClassOf(n, t)) .. (n == d.owner and " |cff999999(created the team)|r" or "")}
+					X.IconName(n, X.ClassOf(n, t)) .. (n == d.owner and " |cff999999(created the team)|r" or "")}
 		end
 		table.sort(items, function(a, b)
 			local ra, rb = X.ROLE_RANK[a.role], X.ROLE_RANK[b.role]
@@ -155,6 +162,9 @@ local function refresh()
 	P.minimap:SetChecked(not X.S().minimap.hide)
 	P.recent:SetText("History sent to me by itself: " .. X.S().historyRecent .. " raids")
 	P.debug:SetChecked(X.S().debug)
+	P.shareLocks:SetChecked(X.S().shareLockouts)
+	P.ackCheck:SetChecked(X.S().assignmentCheck)
+	P.pullFlash:SetChecked(X.S().pullFlash)
 	P.combatLog:SetChecked(X.S().combatLog)
 	P.advancedLog:SetChecked(X.S().advancedLog)
 	P.about:SetText("XNRT " .. X.VERSION .. "\n\nEverything XNRT shares goes only to the players in your raid group, never to guild or public chat. " ..

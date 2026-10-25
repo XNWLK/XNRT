@@ -4,7 +4,7 @@ local K, UI = X.K, X.UI
 
 local P
 local sub = "checks"
-local SUBS = {{"checks", "Buffs & consumables"}, {"raid", "Timers, invites, marks"}, {"loot", "Loot rules"}, {"versions", "Who has XNRT"}}
+local SUBS = {{"checks", "Buffs & consumables"}, {"raid", "Timers, invites, marks"}, {"loot", "Loot rules"}, {"locks", "Lockouts"}, {"versions", "Who has XNRT"}}
 
 local function team() return X.Team() end
 local function canEdit() local t = team() return t and X.IsLead(t) end
@@ -14,12 +14,12 @@ local function build(panel)
 	P.subs = {}
 	local x = 0
 	for _, s in ipairs(SUBS) do
-		local b = K.Flat(P, 170, 20)
+		local b = K.Flat(P, 168, 20)
 		b:SetPoint("TOPLEFT", x, 0)
 		b:SetLabel(s[2])
 		b:SetScript("OnClick", function() sub = s[1] UI.Refresh(true) end)
 		P.subs[s[1]] = b
-		x = x + 174
+		x = x + 172
 	end
 	-- [[ checks ]]
 	local c = CreateFrame("Frame", nil, P)
@@ -204,6 +204,22 @@ local function build(panel)
 	end
 	K.Tooltip(lr.thresholdButtons[0], "Grey and white", "The game's own menu stops at green; XNRT can set grey or white too (the same as typing the command).")
 
+	-- [[ lockouts ]] who is saved to which raid (every XNRT user shares the lockouts of all characters of their account)
+	local lk = CreateFrame("Frame", nil, P)
+	lk:SetPoint("TOPLEFT", 0, -28)
+	lk:SetSize(UI.W, UI.H - 28)
+	P.locks = lk
+	lk.help = K.Label(lk, "Each player with XNRT shares the raid lockouts of every character of their account it has seen, alts included. " ..
+		"Players without XNRT show a question mark.", "GameFontDisableSmall")
+	lk.help:SetPoint("TOPLEFT", 0, 0)
+	lk.help:SetWidth(UI.W - 140)
+	lk.ask = K.Button(lk, "Refresh mine", 110, 20, function() X.Try(RequestRaidInfo) end)
+	lk.ask:SetPoint("TOPRIGHT", 0, 2)
+	lk.raids = {}
+	lk.list = K.List(lk, UI.W, UI.H - 80, 18, function(row, item) row:SetCols(item.c1, item.c2, item.c3, item.c4, item.c5) end,
+		{{"Player", 240}, {"", 160}, {"", 160}, {"", 160}, {"", 150}})
+	lk.list:SetPoint("TOPLEFT", 0, -44)
+
 	-- [[ versions ]]
 	local v = CreateFrame("Frame", nil, P)
 	v:SetPoint("TOPLEFT", 0, -28)
@@ -287,6 +303,7 @@ local function refresh()
 	P.raid:SetShown(sub == "raid")
 	P.versions:SetShown(sub == "versions")
 	P.loot:SetShown(sub == "loot")
+	P.locks:SetShown(sub == "locks")
 	local edit = canEdit()
 	if sub == "checks" then
 		local c = P.checks
@@ -297,9 +314,9 @@ local function refresh()
 		if res then
 			local ok = 0
 			for _, e in ipairs(res.list) do
-				if e.offline then items[#items + 1] = {text = X.ColorName(e.name, e.class) .. "  |cff777777offline|r"}
-				elseif e.unknown then items[#items + 1] = {text = X.ColorName(e.name, e.class) .. "  |cff999999can't see their buffs right now|r"}
-				elseif #e.missing > 0 then items[#items + 1] = {text = X.ColorName(e.name, e.class) .. "  |cffff7777" .. table.concat(e.missing, ", ") .. "|r"}
+				if e.offline then items[#items + 1] = {text = X.IconName(e.name, e.class) .. "  |cff777777offline|r"}
+				elseif e.unknown then items[#items + 1] = {text = X.IconName(e.name, e.class) .. "  |cff999999can't see their buffs right now|r"}
+				elseif #e.missing > 0 then items[#items + 1] = {text = X.IconName(e.name, e.class) .. "  |cffff7777" .. table.concat(e.missing, ", ") .. "|r"}
 				else ok = ok + 1 end
 			end
 			table.insert(items, 1, {text = "|cff33ff33" .. ok .. " have everything|r  |cff999999(" .. date("%H:%M", X.Now() - math.floor(GetTime() - res.t)) .. ")|r"})
@@ -327,7 +344,7 @@ local function refresh()
 		r.who:SetText("from: " .. (whoText[X.S().invite.who] or "guild members"))
 		local list = X.SummonList()
 		local parts = {}
-		for _, e in ipairs(list) do parts[#parts + 1] = X.ColorName(e.name, e.class) .. (e.asked and " |cff33ff33asked|r" or " |cff999999elsewhere|r") end
+		for _, e in ipairs(list) do parts[#parts + 1] = X.IconName(e.name, e.class) .. (e.asked and " |cff33ff33asked|r" or " |cff999999elsewhere|r") end
 		r.summonText:SetText(#parts > 0 and table.concat(parts, ",  ") or "|cff999999Nobody needs a summon.|r")
 		r.openSummon:SetText(UI.SummonsShown() and "Hide the summon list" or "Show the summon list")
 		local key = GetBindingKey and GetBindingKey("XNRT_MARK")
@@ -337,6 +354,53 @@ local function refresh()
 			" and move the mouse over enemies: they get " .. table.concat(order, " ") .. " in that order. It starts over after combat.")
 		local modText = {NONE = "key binding only", ALT = "or hold Alt", CTRL = "or hold Ctrl", SHIFT = "or hold Shift"}
 		r.markMod:SetText(modText[X.S().markModifier] or "key binding only")
+	elseif sub == "locks" then
+		local lk = P.locks
+		local t = team()
+		local locks = X.Lockouts()
+		-- the raids: the journal's first ones plus any raid somebody is saved to (four at most)
+		local raids = {}
+		for _, list in pairs(locks) do for _, l in ipairs(list) do if not X.Contains(raids, l.raid) then raids[#raids + 1] = l.raid end end end
+		for _, r in ipairs(X.RaidList(t)) do if #raids < 4 and not X.Contains(raids, r.name) then raids[#raids + 1] = r.name end end
+		table.sort(raids)
+		for c = 1, 4 do lk.list.headers[c + 1]:SetText(raids[c] and ("|cff999999" .. raids[c] .. "|r") or "") end
+		-- players: raid members, team members, anyone with lockouts; alts under their main
+		local names, seen = {}, {}
+		local function add(n) if n and not seen[n] then seen[n] = true names[#names + 1] = n end end
+		for _, m in ipairs(X.Raid()) do add(m.name) end
+		for n in pairs(t and X.Members(t) or {}) do add(n) end
+		for n in pairs(locks) do add(n) end
+		-- by main, the main first, then its alts
+		table.sort(names, function(a, b)
+			local ma, mb = X.MainOf(a, t), X.MainOf(b, t)
+			if ma ~= mb then return ma < mb end
+			local altA, altB = a ~= ma and 1 or 0, b ~= mb and 1 or 0
+			if altA ~= altB then return altA < altB end
+			return a < b
+		end)
+		local items = {}
+		local now = X.Now()
+		for _, n in ipairs(names) do
+			local known = locks[n] ~= nil or (XNRTDB.lockouts and XNRTDB.lockouts[n]) or X.PeerVersion(n) ~= nil
+			local cells = {}
+			for c = 1, 4 do
+				local raid = raids[c]
+				if not raid then cells[c] = ""
+				else
+					local l = X.LockFor(n, raid)
+					if l then
+						local days = math.floor((l.ends - now) / 86400)
+						local hours = math.floor(((l.ends - now) % 86400) / 3600)
+						cells[c] = "|cffff7777saved " .. l.done .. "/" .. l.total .. "|r |cff777777" .. (days > 0 and (days .. "d ") or "") .. hours .. "h|r"
+					elseif known then cells[c] = "|cff33ff33free|r"
+					else cells[c] = "|cff777777?|r" end
+				end
+			end
+			local isAlt = X.MainOf(n, t) ~= n
+			items[#items + 1] = {c1 = (isAlt and "    " or "") .. X.IconName(n, X.ClassOf(n, t)) .. (isAlt and " |cff777777alt|r" or ""),
+				c2 = cells[1], c3 = cells[2], c4 = cells[3], c5 = cells[4]}
+		end
+		lk.list:SetItems(items, "No lockouts known yet.")
 	elseif sub == "loot" then
 		local lr = P.loot
 		local rules = X.S().lootRules
@@ -379,7 +443,7 @@ local function refresh()
 			total = total + 1
 			local ver = X.PeerVersion(m.name)
 			if ver then have = have + 1 end
-			items[#items + 1] = {text = X.ColorName(m.name, m.class) .. "  " .. (ver and ("|cff33ff33" .. ver .. "|r" .. (ver ~= X.VERSION and "  |cffffd100different version|r" or "")) or "|cffff7777no XNRT seen|r")}
+			items[#items + 1] = {text = X.IconName(m.name, m.class) .. "  " .. (ver and ("|cff33ff33" .. ver .. "|r" .. (ver ~= X.VERSION and "  |cffffd100different version|r" or "")) or "|cffff7777no XNRT seen|r")}
 		end
 		v.text:SetText(total > 0 and (have .. " of " .. total .. " have XNRT  |cff999999(yours: " .. X.VERSION .. ")|r") or "You are not in a group.")
 		v.list:SetItems(items)

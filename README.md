@@ -37,9 +37,16 @@ Type `/xnrt` in the game.
 - **Fight reports** after each kill, from the game's own damage meter: damage, healing, interrupts, dispels,
   avoidable damage taken, deaths.
 
+**Soft reserve**
+- Raiders reserve items from the raid's loot list (up to 1-3, the leader decides) and everyone sees all reserves.
+- When a reserved item drops, the master looter gives it to the reserver, or rolls among several, from a panel next
+  to the loot window.
+
 **History**
 - Every past raid of the team: bosses, clear times, loot, attendance.
-- Every player: attendance over the last raids, all their loot, alts counted with their main.
+- Every player: attendance over the last raids, all their loot, alts counted with their main, and how often they
+  were missing flask or food at the buff checks.
+- Raid leaders: each player's damage or healing per kill over the weeks, and who improved most.
 - Export to Discord or to a spreadsheet (CSV).
 
 **Raid tools**
@@ -52,6 +59,10 @@ Type `/xnrt` in the game.
 - **Mouseover marking**: hold a key and move the mouse over enemies - skull, cross, square ... in your order.
 - **Summons**: raiders ask for a summon with one click; warlocks get a list to click through. Players in another
   zone are listed by themselves.
+- **Lockouts**: who is saved to which raid this week, alts included.
+- **Assignment check**: raiders confirm their assignments with "Got it"; you see who has.
+- **Pull reminder**: everyone's own assignment big on screen when the boss is pulled.
+- **Auto-fill** a boss page by role and class.
 - **Version check**: who in the raid has XNRT.
 
 ## Roles and sharing

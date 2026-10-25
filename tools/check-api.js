@@ -75,7 +75,7 @@ fs.readdirSync(ADDON).filter(f => f.endsWith('.lua') && true).forEach(file => {
   // methods called on frames, font strings and textures
   const own = new Set(['Refresh', 'sync', 'gsub', 'find', 'match', 'sub', 'lower', 'gmatch', 'format', 'rep', 'byte', 'AddMessage',
     'upper', 'reverse',                                          // Lua string methods
-    'SetLabel', 'SetSelected', 'SetItems', 'Show_', 'Draw',      // XNRT's own frame functions (UIKit.lua, UILog.lua)
+    'SetLabel', 'SetSelected', 'SetItems', 'Show_', 'Draw', 'SetCols', // XNRT's own frame functions (UIKit.lua, UILog.lua)
     'Cancel',                                                    // the ticker object C_Timer.NewTicker returns
     'SetHyperlink',                                              // GameTooltip: a Lua accessor of the game (not on the C list); only called behind 'if GameTooltip.SetHyperlink'
     'SetBackdrop', 'SetBackdropColor', 'SetBackdropBorderColor']);   // from BackdropTemplate (a Lua mixin, on the Mixins list); only called behind 'if frame.SetBackdrop'

@@ -68,6 +68,8 @@
         var m = /RaidTargetingIcon_(\d)/.exec(parts[0]);
         if (img) out += '<img class="icon" alt="" src="' + img + '" style="width:' + size + 'px;height:' + size + 'px">';
         else if (m && MARKS[m[1]]) out += '<span class="mark" style="color:' + MARKS[m[1]][1] + '">' + MARKS[m[1]][0] + '</span>';
+        else if (/ReadyCheck-Ready/.test(parts[0])) out += '<span class="mark" style="color:#3fe03f">✔</span>';
+        else if (/ReadyCheck-Waiting/.test(parts[0])) out += '<span class="mark" style="color:#c8b273">…</span>';
         i = end < 0 ? s.length : end + 2; continue;
       }
       if (c === '\n') { out += '<br>'; i++; continue; }
@@ -131,6 +133,8 @@
     el.clickable = !!it.click;
     el.hover = !!it.hover;
     var bg = it.color ? rgba(it.color) : (it.bg ? rgba(it.bg) : '');
+    // a texture with a game picture (boss portraits, icons): one of the downloaded images
+    if (!bg && it.k === 'Texture' && it.tex) { var img = iconFor(it.tex); if (img) bg = 'center / 100% 100% no-repeat url("' + img + '")'; }
     if (el._bg !== bg) { el._bg = bg; st.background = bg; }
     var bd = it.bd ? '1px solid ' + rgba(it.bd) : '';
     if (el._bd !== bd) { el._bd = bd; st.border = bd; st.boxSizing = 'border-box'; }
@@ -219,7 +223,7 @@
   parts.forEach(function (p) { if (p === 'xn' || p === 'ann' || p === 'tor') viewer = p; });
   setViewer(viewer);
   parts.forEach(function (p) {
-    if (/^(roster|assign|raid|history|tools|team)$/.test(p)) window.XNRT_TAB(p);
+    if (/^(roster|assign|raid|history|reserves|tools|team)$/.test(p)) window.XNRT_TAB(p);
     if (p === 'bare') document.body.classList.add('bare');
     if (p === 'closed') { run('local f = DEMO.viewers.' + viewer + '.env.XNRTFrame if f then f:Hide() end', '=close'); step(0.05); }
   });

@@ -11,19 +11,29 @@ local FIRST = {Xnalt = "Xani"}
 local function full(n) return (FIRST[n] or n) .. (SURNAMES[n] and (" " .. SURNAMES[n]) or "") end
 
 W.journal = {
+	-- boss pictures: real journal pictures stand in for the made-up bosses
 	{name = "Hyjal Summit", map = 3100, bosses = {
-		{name = "Frostwarden Rhaal", enc = 3101}, {name = "The Ashen Colossus", enc = 3102}, {name = "Kaz'thul the Corruptor", enc = 3103},
-		{name = "Sentinel Thalira", enc = 3104}, {name = "Grovewarden Elune'ras", enc = 3105}, {name = "The Burning Heart", enc = 3106}}},
+		{name = "Frostwarden Rhaal", enc = 3101, portrait = "rage-winterchill", loot = {30001, 30002, 30015}},
+		{name = "The Ashen Colossus", enc = 3102, portrait = "ragnaros", loot = {30003, 30004, 30007}},
+		{name = "Kaz'thul the Corruptor", enc = 3103, portrait = "kazrogal", loot = {30005, 30006, 30008}},
+		{name = "Sentinel Thalira", enc = 3104, portrait = "azgalor", loot = {30016, 30007}},
+		{name = "Grovewarden Elune'ras", enc = 3105, portrait = "cenarius", loot = {30009}},
+		{name = "The Burning Heart", enc = 3106, portrait = "archimonde", loot = {30017, 30007}}}},
 	{name = "Barrow Deeps", map = 2900, bosses = {
-		{name = "Grave Warden", enc = 3001}, {name = "Lady Mournwhisper", enc = 3002}, {name = "The Hollow King", enc = 3003}}},
-	{name = "Onyxia's Lair", map = 249, bosses = {{name = "Onyxia", enc = 1084}}},
+		{name = "Grave Warden", enc = 3001, portrait = "anetheron", loot = {30014}}, {name = "Lady Mournwhisper", enc = 3002, loot = {30013}},
+		{name = "The Hollow King", enc = 3003}}},
+	{name = "Onyxia's Lair", map = 249, bosses = {{name = "Onyxia", enc = 1084, portrait = "onyxia", loot = {30010, 30011, 30012}}}},
 }
 local ITEMS = {
-	[30001] = {"Frostwarden's Mantle", 4}, [30002] = {"Ring of Glacial Will", 4}, [30003] = {"Ashen Colossus Core", 4},
-	[30004] = {"Cinderplate Gauntlets", 4}, [30005] = {"Corruptor's Crooked Staff", 4}, [30006] = {"Felstained Robe", 4},
-	[30007] = {"Hyjal Tier Token: Hands", 4}, [30008] = {"Sash of the Night Sentinel", 4}, [30009] = {"Blade of Burning Roots", 5},
-	[30010] = {"Onyxia Hide Backpack", 4}, [30011] = {"Head of Onyxia", 4}, [30012] = {"Dragonslayer's Signet", 4},
-	[30013] = {"Mournwhisper Veil", 4}, [30014] = {"Barrow Tier Token: Head", 4},
+	[30001] = {"Frostwarden's Mantle", 4, "inv_shoulder_23"}, [30002] = {"Ring of Glacial Will", 4, "inv_jewelry_ring_15"},
+	[30003] = {"Ashen Colossus Core", 4, "inv_misc_orb_05"}, [30004] = {"Cinderplate Gauntlets", 4, "inv_gauntlets_29"},
+	[30005] = {"Corruptor's Crooked Staff", 4, "inv_staff_13"}, [30006] = {"Felstained Robe", 4, "inv_chest_cloth_05"},
+	[30007] = {"Hyjal Tier Token: Hands", 4, "inv_misc_desecrated_clothglove"}, [30008] = {"Sash of the Night Sentinel", 4, "inv_belt_13"},
+	[30009] = {"Blade of Burning Roots", 5, "inv_sword_39"}, [30010] = {"Onyxia Hide Backpack", 4, "inv_misc_bag_10_black"},
+	[30011] = {"Head of Onyxia", 4, "inv_misc_head_dragon_01"}, [30012] = {"Dragonslayer's Signet", 4, "inv_jewelry_ring_14"},
+	[30013] = {"Mournwhisper Veil", 4, "inv_helmet_29"}, [30014] = {"Barrow Tier Token: Head", 4, "inv_misc_desecrated_clothhelm"},
+	[30015] = {"Shard of the Frozen Throne", 4, "inv_weapon_shortblade_25"}, [30016] = {"Wand of the Moonguard", 4, "inv_wand_07"},
+	[30017] = {"Heart of the Burning Grove", 4, "inv_misc_orb_05"},
 	-- consumables with their real icon names (the preview shows the game's icons for these)
 	[13444] = {"Major Mana Potion", 1, "inv_potion_76"}, [13446] = {"Major Healing Potion", 1, "inv_potion_54"},
 	[13457] = {"Greater Fire Protection Potion", 1, "inv_potion_24"}, [13512] = {"Flask of Supreme Power", 1, "inv_potion_41"},
@@ -199,34 +209,75 @@ W.meter = {sessions = {}}
 W.advance(240)
 ps[6].combat = true W.advance(3) ps[6].combat = false -- the first trash pull
 W.advance(900)
-local function dmg(scale)
+local function dmg(scale, dur)
 	local rows = {}
 	local base = {Xn = 1040, Vex = 990, Wil = 960, Mo = 1010, Mia = 980, Zed = 940, Rook = 890, Nyx = 860, Hawk = 760, Arro = 740, Gorak = 420, Tor = 450, Brim = 430}
 	for n, v in pairs(base) do
 		local class
 		for _, s in ipairs(SPECS) do if s[1] == n then class = s[2] end end
-		rows[#rows + 1] = {n, class, math.floor(v * scale * 180), math.floor(v * scale)}
+		rows[#rows + 1] = {n, class, math.floor(v * scale * (dur or 180)), math.floor(v * scale)}
 	end
 	return rows
 end
 W.meter.sessions[1] = {id = 1, name = "Frostwarden Rhaal", dur = 228,
-	[0] = dmg(1), [2] = {{"Ann", "PRIEST", 210000, 920}, {"Lyra", "PRIEST", 198000, 868}, {"Sel", "PRIEST", 176000, 771}, {"Oak", "DRUID", 160000, 701},
+	[0] = dmg(1, 228), [2] = {{"Ann", "PRIEST", 210000, 920}, {"Lyra", "PRIEST", 198000, 868}, {"Sel", "PRIEST", 176000, 771}, {"Oak", "DRUID", 160000, 701},
 		{"Fenn", "DRUID", 150000, 657}, {"Sha", "SHAMAN", 141000, 618}, {"Tika", "SHAMAN", 133000, 583}},
 	[5] = {{"Rook", "ROGUE", 6}, {"Nyx", "ROGUE", 5}, {"Gorak", "WARRIOR", 3}}, [6] = {{"Mo", "MAGE", 9}, {"Mia", "MAGE", 7}},
 	[8] = {{"Brim", "WARRIOR", 24000}, {"Zed", "MAGE", 9100}, {"Hawk", "HUNTER", 3000}}, [9] = {{"Zed", "MAGE", 1}}}
 boss(3101, "Frostwarden Rhaal", true, 228)
 loot("Wil", 30001) loot("Sel", 30002)
 W.advance(780)
+W.meter.sessions[#W.meter.sessions + 1] = {id = 10, name = "The Ashen Colossus", dur = 142, [0] = dmg(0.8, 142), [2] = W.meter.sessions[1][2],
+	[8] = {{"Brim", "WARRIOR", 41000}, {"Zed", "MAGE", 22000}, {"Rook", "ROGUE", 18000}},
+	[9] = {{"Zed", "MAGE", 1, 0, 38}, {"Rook", "ROGUE", 1, 0, 64}, {"Hawk", "HUNTER", 1, 0, 101}}}
 boss(3102, "The Ashen Colossus", false, 142)
 W.advance(200)
-W.meter.sessions[2] = {id = 2, name = "The Ashen Colossus", dur = 296, [0] = dmg(0.97), [2] = W.meter.sessions[1][2], [5] = W.meter.sessions[1][5], [9] = {}}
+W.meter.sessions[#W.meter.sessions + 1] = {id = 11, name = "The Ashen Colossus", dur = 296, [0] = dmg(0.97, 296), [2] = W.meter.sessions[1][2], [5] = W.meter.sessions[1][5], [9] = {}}
 boss(3102, "The Ashen Colossus", true, 296)
 loot("Gorak", 30003) loot("Xn", 30007)
 W.advance(900)
-W.meter.sessions[3] = {id = 3, name = "Kaz'thul the Corruptor", dur = 331, [0] = dmg(1.03), [2] = W.meter.sessions[1][2], [6] = {{"Ann", "PRIEST", 14}, {"Sel", "PRIEST", 11}}, [9] = {{"Rook", "ROGUE", 1}, {"Brim", "WARRIOR", 1}}}
+W.meter.sessions[#W.meter.sessions + 1] = {id = 12, name = "Kaz'thul the Corruptor", dur = 331, [0] = dmg(1.03, 331), [2] = W.meter.sessions[1][2], [6] = {{"Ann", "PRIEST", 14}, {"Sel", "PRIEST", 11}}, [9] = {{"Rook", "ROGUE", 1}, {"Brim", "WARRIOR", 1}}}
 boss(3103, "Kaz'thul the Corruptor", true, 331)
 loot("Mia", 30005) loot("Nyx", 30008)
 W.advance(120)
+
+-- [[ the older raids' fight reports (trends) and buff checks (preparation) ]]
+local reportN = 0
+local function pastReport(logKey, bossName, t, scale, improving)
+	reportN = reportN + 1
+	local players = {}
+	local base = {Xn = 1040, Vex = 990, Wil = 960, Mo = 1010, Mia = 980, Zed = 940, Rook = 890, Nyx = 860, Hawk = 760, Arro = 740, Gorak = 420, Tor = 450, Brim = 430}
+	for n, v in pairs(base) do
+		local class
+		for _, sp in ipairs(SPECS) do if sp[1] == n then class = sp[2] end end
+		local mult = scale * ((improving[n] and improving[n]) or 1)
+		players[full(n)] = {c = class, d = math.floor(v * mult * 240)}
+	end
+	for _, h in ipairs({{"Ann", 900}, {"Lyra", 860}, {"Sel", 770}, {"Oak", 700}, {"Fenn", 650}, {"Sha", 610}, {"Tika", 580}}) do
+		local class
+		for _, sp in ipairs(SPECS) do if sp[1] == h[1] then class = sp[2] end end
+		players[full(h[1])] = {c = class, h = math.floor(h[2] * scale * 240)}
+	end
+	local key = "rep:" .. logKey:sub(5) .. ":" .. reportN
+	X.EditDoc(team, key, function(d) d.boss = bossName d.dur = 240 d.t = t d.kill = true d.players = players end, true)
+	X.EditDoc(team, logKey, function(l) for _, b in ipairs(l.bosses or {}) do if b.name == bossName then b.reps = b.reps or {} b.reps[#b.reps + 1] = key end end end)
+end
+pastReport("log:demo-onyxia-week0", "Onyxia", t2 + 2400, 0.86, {Mia = 0.74, Zed = 0.9, Rook = 0.86})
+pastReport("log:demo-hyjal-week1", "Frostwarden Rhaal", t1 + 1500, 0.9, {Mia = 0.8, Zed = 0.93, Rook = 0.9})
+pastReport("log:demo-hyjal-week1", "The Ashen Colossus", t1 + 3900, 0.88, {Mia = 0.84, Zed = 0.95, Rook = 0.92})
+pastReport("log:demo-hyjal-week1", "Kaz'thul the Corruptor", t1 + 5600, 0.92, {Mia = 0.88, Zed = 0.97, Rook = 0.95})
+for _, key in ipairs({"log:demo-onyxia-week0", "log:demo-hyjal-week1"}) do
+	X.EditDoc(team, key, function(l)
+		l.prep = {{t = l.started + 300, kind = "buffs", missing = {[full("Rook")] = "Flask, Food", [full("Oak")] = "Flask", [full("Hawk")] = "Flask"}}}
+	end)
+end
+
+-- [[ lockouts ]] the five with XNRT share theirs (and an alt's)
+for i = 1, 5 do ps[i].saved = {{"Hyjal Summit", 4 * 86400 + 7200, 3, 6}} end
+ps[2].saved[2] = {"Barrow Deeps", 4 * 86400 + 7200, 8, 8}
+xn.env.XNRTDB.chars[full("Xnalt")] = {locks = {{raid = "Onyxia's Lair", ends = X.Now() + 2 * 86400, done = 1, total = 1}}}
+for i = 1, 5 do ps[i].env.RequestRaidInfo() end
+W.advance(15)
 
 -- [[ before the next boss ]]
 local AURAS = {"Well Fed", "Arcane Brilliance", "Prayer of Fortitude", "Gift of the Wild"}
@@ -262,6 +313,26 @@ rules.enabled = true
 X.SetLootRule(0, "leave") X.SetLootRule(1, "leave")
 X.SetLootRule(2, "player", full("Tika")) X.SetLootRule(3, "me") X.SetLootRule(4, "leave") X.SetLootRule(5, "leave")
 W.advance(5)
+
+-- [[ soft reserves ]] (sent by the raiders to Xn, who records)
+local function reserve(p, ids)
+	local tt = A(p).GetTeam(team.id)
+	for _, id in ipairs(ids) do A(p).ToggleReserve(tt, "hyjal-summit", {id = id, name = W.items[id].name}) W.advance(3) end
+end
+X.ToggleReserve(team, "hyjal-summit", {id = 30009, name = W.items[30009].name})
+X.ToggleReserve(team, "hyjal-summit", {id = 30016, name = W.items[30016].name})
+reserve(ann, {30002, 30016})
+reserve(tor, {30009, 30004})
+reserve(ps[4], {30005, 30002})
+reserve(ps[5], {30017})
+W.advance(10)
+-- Ann and Tor pressed "Got it" for the boss up next; Mo has not yet
+local up = X.UpNext(team)
+if up then
+	A(ann).Ack(A(ann).GetTeam(team.id), up.raid, up.boss)
+	A(tor).Ack(A(tor).GetTeam(team.id), up.raid, up.boss)
+	W.advance(5)
+end
 
 -- open the window for the three players you can look through
 for _, p in ipairs({xn, ann, tor}) do

@@ -95,18 +95,47 @@ function K.TextArea(parent, w, h, onChange)
 	return box
 end
 
--- [[ scrolling list ]] K.List(parent, w, h, rowHeight, draw(row, item, index)); list:SetItems(items)
-function K.List(parent, w, h, rowH, draw)
+-- [[ scrolling list ]] K.List(parent, w, h, rowHeight, draw(row, item, index), columns); list:SetItems(items)
+-- columns (optional): {{"Header", width, "LEFT" / "RIGHT"}, ...} - a header line above the list, and in each row
+-- aligned cells filled with row:SetCols(text1, text2, ...)
+function K.List(parent, w, h, rowH, draw, columns)
 	local list = K.Panel(parent, w, h, {0, 0, 0, 0.35})
 	list.rowH = rowH
 	list.items = {}
 	list.offset = 0
 	list.rows = {}
 	local count = math.floor((h - 4) / rowH)
+	if columns then
+		list.headers = {}
+		local x = 6
+		for c, col in ipairs(columns) do
+			local hdr = K.Label(list, "|cff999999" .. col[1] .. "|r", "GameFontHighlightSmall", col[3] or "LEFT")
+			hdr:SetPoint("BOTTOMLEFT", list, "TOPLEFT", x, 2)
+			hdr:SetWidth(col[2] - 4)
+			list.headers[c] = hdr
+			x = x + col[2]
+		end
+	end
 	for i = 1, count do
 		local row = K.Flat(list, w - 4, rowH - 1)
 		row:SetPoint("TOPLEFT", 2, -2 - (i - 1) * rowH)
 		row:Hide()
+		if columns then
+			row.label:Hide()
+			row.cols = {}
+			local x = 4
+			for c, col in ipairs(columns) do
+				local fs = K.Label(row, "", "GameFontHighlightSmall", col[3] or "LEFT")
+				fs:SetPoint("LEFT", x, 0)
+				fs:SetWidth(col[2] - 4)
+				fs:SetWordWrap(false)
+				row.cols[c] = fs
+				x = x + col[2]
+			end
+			function row:SetCols(...)
+				for c = 1, #self.cols do self.cols[c]:SetText((select(c, ...)) or "") end
+			end
+		end
 		list.rows[i] = row
 	end
 	list.empty = K.Label(list, "", "GameFontDisableSmall", "CENTER")

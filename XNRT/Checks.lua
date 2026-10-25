@@ -59,6 +59,57 @@ function X.BuffCheck()
 	end
 	X.lastBuffCheck = {t = GetTime(), list = out}
 	X.Fire("XNRT_BUFFCHECK")
+	X.SavePrep("buffs", out)
+	return out
+end
+
+-- [[ preparation history ]] buff and consumable checks made during a raid go into its log (log.prep, the last 12):
+-- {t, kind = "buffs" / "cons", missing = {[name] = "Flask, Food"}}
+function X.SavePrep(kind, results)
+	local team = X.Team()
+	if not team or not X.CurrentLog then return end
+	local log, key = X.CurrentLog(team)
+	if not log or not key or not X.CanEdit(team, key) then return end
+	local missing = {}
+	if kind == "buffs" then
+		for _, e in ipairs(results) do
+			if not e.offline and not e.unknown and #e.missing > 0 then missing[e.name] = table.concat(e.missing, ", ") end
+		end
+	else
+		for name, c in pairs(results) do
+			local none = {}
+			for _, text in ipairs(X.ConsumableList()) do if (c.counts[text] or 0) == 0 then none[#none + 1] = text end end
+			if #none > 0 then missing[name] = table.concat(none, ", ") end
+		end
+	end
+	X.EditDoc(team, key, function(l)
+		l.prep = l.prep or {}
+		l.prep[#l.prep + 1] = {t = X.Now(), kind = kind, missing = missing}
+		while #l.prep > 12 do table.remove(l.prep, 1) end
+	end)
+end
+-- a player's preparation over the team's last n raids: {checks = n, missed = {[label] = count}}
+function X.PrepOf(team, main, n)
+	team = team or X.Team()
+	local names = {[main] = true}
+	for _, alt in ipairs(X.AltsOf(main, team)) do names[alt] = true end
+	local out = {checks = 0, missed = {}}
+	for i, e in ipairs(X.Logs(team)) do
+		if n and i > n then break end
+		local present = false
+		for name in pairs(names) do if e.log.att and e.log.att[name] then present = true end end
+		if present then
+			for _, check in ipairs(e.log.prep or {}) do
+				if check.kind == "buffs" then
+					out.checks = out.checks + 1
+					for name in pairs(names) do
+						local m = check.missing and check.missing[name]
+						if m then for label in m:gmatch("[^,]+") do label = X.Trim(label) out.missed[label] = (out.missed[label] or 0) + 1 end end
+					end
+				end
+			end
+		end
+	end
 	return out
 end
 function X.BuffCheckLines()
@@ -149,4 +200,6 @@ X.commHandlers.CR = function(msg, sender)
 	X.consumables[sender] = {t = GetTime(), counts = msg.counts}
 	if type(msg.icons) == "table" then learnIcons(msg.icons) end
 	X.Fire("XNRT_CONSUMABLES")
+	-- once the answers are in, the check goes into the raid log
+	X.Debounce("savecons", 6, function() X.SavePrep("cons", X.consumables) end)
 end

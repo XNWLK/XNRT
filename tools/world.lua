@@ -342,6 +342,13 @@ function W.newPlayer(name, class, opts)
 	env.IsInInstance = function() return p.instance ~= nil, p.instance and "raid" or "none" end
 	env.C_Map = {GetBestMapForUnit = function() return p.instance and p.instance.map or 85 end}
 	env.IsInGuild = function() return p.guild end
+	-- lockouts: p.saved = {{name, reset seconds, done, total}}
+	env.GetNumSavedInstances = function() return p.saved and #p.saved or 0 end
+	env.GetSavedInstanceInfo = function(i)
+		local l = p.saved and p.saved[i]
+		if l then return l[1], i, l[2], 9, true, false, 0, true, 20, "Normal", l[4], l[3] end
+	end
+	env.RequestRaidInfo = function() W.after(0.1, function() W.fire(p, "UPDATE_INSTANCE_INFO") end, p) end
 	env.C_GuildInfo = {MemberExistsByName = function(n) local q = W.players[full(n)] return q ~= nil and q.guild end, GuildRoster = noop}
 	env.GetNumGuildMembers = function() return 0 end
 
@@ -358,6 +365,22 @@ function W.newPlayer(name, class, opts)
 		if b then return b.name, "", 2000 + b.enc, 0, "", id, b.enc end
 	end
 	env.EJ_GetInstanceForMap = function(map) for i, r in ipairs(W.journal or {}) do if r.map == map then return 1000 + i end end return 0 end
+	-- a boss's picture (b.portrait = "onyxia" -> Interface\EncounterJournal\UI-EJ-BOSS-onyxia) and loot (b.loot = {itemIDs})
+	local function bossByJid(jid)
+		for _, r in ipairs(W.journal or {}) do for _, b in ipairs(r.bosses) do if 2000 + b.enc == jid then return b end end end
+	end
+	env.EJ_GetCreatureInfo = function(i, jid)
+		local b = bossByJid(jid)
+		if b and i == 1 then return 1, b.name, "", 0, b.portrait and ("Interface\\EncounterJournal\\UI-EJ-BOSS-" .. b.portrait) or nil end
+	end
+	local ejBoss
+	env.EJ_SelectEncounter = function(jid) ejBoss = bossByJid(jid) end
+	env.EJ_GetNumLoot = function() return ejBoss and ejBoss.loot and #ejBoss.loot or 0 end
+	env.C_EncounterJournal = {GetLootInfoByIndex = function(i)
+		local id = ejBoss and ejBoss.loot and ejBoss.loot[i]
+		local it = id and W.items[id]
+		if it then return {itemID = id, name = it.name, itemQuality = it.q, icon = it.icon and ("Interface\\Icons\\" .. it.icon)} end
+	end}
 
 	-- chat
 	env.C_ChatInfo = {
@@ -419,6 +442,7 @@ function W.newPlayer(name, class, opts)
 			if it then return it.name, W.link(id), it.q, 60, 0, "", "", 1, "", it.icon and ("Interface\\Icons\\" .. it.icon) end
 		end,
 		GetItemQualityByID = function(id) local it = W.items[id] return it and it.q end,
+		GetItemIconByID = function(id) local it = W.items[id] return it and it.icon and ("Interface\\Icons\\" .. it.icon) end,
 		GetItemCount = function(id) local n = 0 for _, b in ipairs(p.bags) do if b.id == id then n = n + b.count end end return n end,
 	}
 	-- damage meter: W.meter = {sessions = {{id, name, dur, [type] = {{name, class, total, ps}}}}}
@@ -581,7 +605,12 @@ function W.findButton(p, text)
 	for _, f in ipairs(p.frames) do
 		if (f.kind == "Button" or f.kind == "CheckButton") and f.scripts.OnClick then
 			local t = f.text
-			if not t then for _, c in ipairs(f.children) do if c.kind == "FontString" and c.text then t = c.text break end end end
+			-- all its shown texts (a list row has one per column)
+			if not t then
+				local parts = {}
+				for _, c in ipairs(f.children) do if c.kind == "FontString" and c.text and c.text ~= "" and c.shown then parts[#parts + 1] = tostring(c.text) end end
+				t = table.concat(parts, " ")
+			end
 			if t and tostring(t):find(text, 1, true) and f:IsVisible() then return f end
 		end
 	end

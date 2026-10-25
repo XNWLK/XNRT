@@ -16,6 +16,10 @@ const SHOTS = [
   ['7-team-roles', 'xn-team-bare'],
   ['10-split-layout', 'xn-roster-bare~View: the raid now~Layout: Split'],
   ['11-loot-rules', 'xn-tools-bare~Loot rules'],
+  ['12-wipe-report', 'xn-raid-bare~2 reports~Wipe 1'],
+  ['13-reserves', 'xn-reserves-bare'],
+  ['14-lockouts', 'xn-tools-bare~Lockouts'],
+  ['15-raider-reminder-gotit', 'ann-closed-bare'],
   ['8-raider-assignments', 'tor-assign-bare'],
   ['9-raider-reminder', 'tor-closed-bare'],
 ];

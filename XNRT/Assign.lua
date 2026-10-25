@@ -29,9 +29,9 @@ local function readJournal()
 			local raid = {key = keyOf(name), name = name, journalID = id, bosses = {}}
 			local b = 1
 			while b < 40 do
-				local bname, _, _, _, _, _, encID = X.Try(EJ_GetEncounterInfoByIndex, b, id)
+				local bname, _, jid, _, _, _, encID = X.Try(EJ_GetEncounterInfoByIndex, b, id)
 				if not bname then break end
-				raid.bosses[#raid.bosses + 1] = {key = keyOf(bname), name = bname, enc = encID}
+				raid.bosses[#raid.bosses + 1] = {key = keyOf(bname), name = bname, enc = encID, jid = jid}
 				b = b + 1
 			end
 			journal[#journal + 1] = raid
@@ -55,9 +55,9 @@ function X.RaidList(team)
 		for _, b in ipairs(r.bosses or {}) do
 			local found = false
 			for _, hb in ipairs(have.bosses) do
-				if hb.key == b.key or (b.enc and hb.enc == b.enc) then found = true if b.enc then hb.enc = b.enc end end
+				if hb.key == b.key or (b.enc and hb.enc == b.enc) then found = true if b.enc then hb.enc = b.enc end hb.jid = hb.jid or b.jid end
 			end
-			if not found then have.bosses[#have.bosses + 1] = {key = b.key, name = b.name, enc = b.enc} end
+			if not found then have.bosses[#have.bosses + 1] = {key = b.key, name = b.name, enc = b.enc, jid = b.jid} end
 		end
 	end
 	for _, r in ipairs(journal) do add(r) end
@@ -106,6 +106,23 @@ function X.AddCustomBoss(team, raidKey, raidName, bossName)
 		for _, b in ipairs(raid.bosses) do if b.key == keyOf(bossName) then return false end end
 		raid.bosses[#raid.bosses + 1] = {key = keyOf(bossName), name = bossName}
 	end)
+end
+
+-- the boss picture of the game's encounter journal (a texture), or nil
+local portraits = {}
+function X.BossPortrait(raidKey, bossKey)
+	local id = tostring(raidKey) .. ":" .. tostring(bossKey)
+	if portraits[id] ~= nil then return portraits[id] or nil end
+	local raid = X.FindRaid(raidKey)
+	local jid
+	for _, b in ipairs(raid and raid.bosses or {}) do if b.key == bossKey then jid = b.jid end end
+	local icon
+	if jid and EJ_GetCreatureInfo then
+		local _, _, _, _, image = X.Try(EJ_GetCreatureInfo, 1, jid)
+		icon = image
+	end
+	portraits[id] = icon or false
+	return icon
 end
 
 -- [[ assignments ]]
@@ -161,12 +178,109 @@ function X.MyAssignments(team, raidKey, bossKey, name)
 	return out
 end
 
--- [[ up next ]] document "next" = {raid, boss}
+-- [[ up next ]] document "next" = {raid, boss, check = raiders confirm with "Got it"}
 function X.UpNext(team)
 	return X.Doc(team or X.Team(), "next")
 end
 function X.SetUpNext(team, raidKey, bossKey)
-	return X.EditDoc(team, "next", function(d) d.raid = raidKey d.boss = bossKey d.t = X.Now() end)
+	return X.EditDoc(team, "next", function(d) d.raid = raidKey d.boss = bossKey d.t = X.Now() d.check = X.S().assignmentCheck and true or false end)
+end
+
+-- [[ assignment check ]] raiders press "Got it" on their reminder; leaders and officers see who has seen theirs.
+-- An answer counts for the version it saw: when the boss's page or the whole-raid page changes, it is asked again.
+X.acks = {} -- [raid .. ":" .. boss] = {[name] = version}
+function X.AckVersion(team, raidKey, bossKey)
+	return X.DocRev(team, X.AssignKey(raidKey, bossKey)) .. "." .. X.DocRev(team, X.AssignKey(raidKey, X.GENERAL))
+end
+local function ackKey(raidKey, bossKey) return raidKey .. ":" .. bossKey end
+function X.HasAcked(team, raidKey, bossKey, name)
+	local list = X.acks[ackKey(raidKey, bossKey)]
+	return list ~= nil and list[name] == X.AckVersion(team, raidKey, bossKey)
+end
+function X.Ack(team, raidKey, bossKey)
+	local version = X.AckVersion(team, raidKey, bossKey)
+	X.acks[ackKey(raidKey, bossKey)] = X.acks[ackKey(raidKey, bossKey)] or {}
+	X.acks[ackKey(raidKey, bossKey)][X.Me()] = version
+	X.Send({k = "AK", tm = team.id, r = raidKey, b = bossKey, v = version}, nil, 2)
+	X.Fire("XNRT_ACKS")
+end
+X.commHandlers.AK = function(msg, sender)
+	if not X.InMyGroup(sender) or type(msg.r) ~= "string" or type(msg.b) ~= "string" or type(msg.v) ~= "string" then return end
+	local key = ackKey(msg.r, msg.b)
+	X.acks[key] = X.acks[key] or {}
+	X.acks[key][sender] = msg.v
+	X.Fire("XNRT_ACKS")
+end
+-- the players with an assignment for a boss (its page and the whole-raid page): {name = true}
+function X.AssignedPlayers(team, raidKey, bossKey)
+	local out = {}
+	for _, bk in ipairs({bossKey, X.GENERAL}) do
+		for _, row in ipairs(X.Assignment(team, raidKey, bk).rows or {}) do
+			for _, n in ipairs(row.who or {}) do if n ~= "*" then out[n] = true end end
+		end
+	end
+	return out
+end
+
+-- [[ auto-fill ]] empty rows get players by role and class: tank rows the tanks, heal rows the healers, curses the
+-- warlocks, decurse the mages and druids ... Players come from the raid, else the sign-ups who said yes, else the
+-- team's members. Rows that already have players stay as they are. Returns how many rows were filled.
+local FILL = {
+	{"tank heals", "healer", 2}, {"heals", "healer", 0}, {"main tank", "tank", 1}, {"off tank", "tank", 1}, {"tank", "tank", 1},
+	{"curse of", "WARLOCK", 1}, {"soulstone", "WARLOCK", 1}, {"healthstone", "WARLOCK", 1}, {"banish", "WARLOCK", 1}, {"summon", "WARLOCK", 2},
+	{"decurse", {"MAGE", "DRUID"}, 3}, {"dispel", {"PRIEST", "PALADIN"}, 2}, {"poison", {"SHAMAN", "PALADIN", "DRUID"}, 2},
+	{"fear ward", "PRIEST", 1}, {"sheep", "MAGE", 1}, {"sap", "ROGUE", 1}, {"interrupt", {"ROGUE", "WARRIOR", "SHAMAN", "MAGE"}, 3},
+	{"kite", "HUNTER", 1}, {"tranquil", "HUNTER", 2}, {"battle res", "DRUID", 1}, {"pull", "HUNTER", 1},
+}
+function X.AutoFill(team, raidKey, bossKey)
+	local pool = {}
+	for _, m in ipairs(X.Raid()) do pool[#pool + 1] = m.name end
+	if #pool == 0 then pool = X.SignupNames({yes = true}) end
+	if #pool == 0 then for n in pairs(X.Members(team)) do pool[#pool + 1] = n end end
+	table.sort(pool)
+	local used = {} -- how often a player got a row already
+	local filled = 0
+	X.EditAssignment(team, raidKey, bossKey, function(d)
+		local healerRowsLeft = 0
+		for _, row in ipairs(d.rows) do if #(row.who or {}) == 0 and (row.task or ""):lower():find("heals", 1, true) then healerRowsLeft = healerRowsLeft + 1 end end
+		for _, row in ipairs(d.rows) do
+			local task = (row.task or ""):lower()
+			if #(row.who or {}) == 0 then
+				for _, rule in ipairs(FILL) do
+					if task:find(rule[1], 1, true) then
+						local want, count = rule[2], rule[3]
+						local function fits(n)
+							if want == "tank" or want == "healer" then return X.RoleOf(n, team) == want end
+							local class = X.ClassOf(n, team)
+							if type(want) == "table" then return X.Contains(want, class) ~= nil end
+							return class == want
+						end
+						local cands = {}
+						for _, n in ipairs(pool) do if fits(n) then cands[#cands + 1] = n end end
+						-- fewest rows so far first, then the classes in the rule's order (rogues before mages for interrupts)
+						local function prio(n) return type(want) == "table" and (X.Contains(want, X.ClassOf(n, team)) or 99) or 1 end
+						table.sort(cands, function(a, b)
+							if (used[a] or 0) ~= (used[b] or 0) then return (used[a] or 0) < (used[b] or 0) end
+							if prio(a) ~= prio(b) then return prio(a) < prio(b) end
+							return a < b
+						end)
+						if count == 0 then -- raid heals: the healers no other heal row took (at least one)
+							local free = 0
+							for _, n in ipairs(cands) do if (used[n] or 0) == 0 then free = free + 1 end end
+							count = math.max(1, free - 2 * (healerRowsLeft - 1))
+						end
+						row.who = {}
+						for i = 1, math.min(count, #cands) do row.who[#row.who + 1] = cands[i] used[cands[i]] = (used[cands[i]] or 0) + 1 end
+						if task:find("heals", 1, true) then healerRowsLeft = healerRowsLeft - 1 end
+						if #row.who > 0 then filled = filled + 1 end
+						break
+					end
+				end
+			end
+		end
+		if filled == 0 then return false end
+	end)
+	return filled
 end
 -- after a kill, the next boss of the raid that is not dead yet becomes "up next" (leaders' and officers' clients do it)
 X.On("XNRT_BOSS_KILLED", function(raidKey, bossKey)

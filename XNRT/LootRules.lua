@@ -49,11 +49,17 @@ function X.ApplyLootRules()
 	local ml = masterLooterIsMe()
 	local threshold = X.Try(GetLootThreshold) or 2
 	local done = 0
+	-- soft-reserved items are left for the reserve panel
+	local reserved = {}
+	local team = X.Team()
+	if team and X.ReservedInLoot then
+		for _, r in ipairs((X.ReservedInLoot(team))) do reserved[r.slot] = true end
+	end
 	for slot = 1, (X.Try(GetNumLootItems) or 0) do
 		local kind = X.Try(GetLootSlotType, slot)
 		local _, itemName, quantity, _, quality, locked = X.Try(GetLootSlotInfo, slot)
 		local rule = quality and rules[quality]
-		if kind == 1 and itemName and not locked and rule and rule.act ~= "leave" then
+		if kind == 1 and itemName and not locked and rule and rule.act ~= "leave" and not reserved[slot] then
 			local target = rule.act == "me" and X.Me() or rule.who
 			if ml and quality >= threshold then
 				local idx = target and candidateIndex(slot, target)
