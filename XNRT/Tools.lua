@@ -144,6 +144,79 @@ function X.ExportLoot(team, format)
 	if format ~= "csv" then lines[#lines + 1] = "```" end
 	return table.concat(lines, "\n")
 end
+-- [[ raid log codes ]] a whole raid log (with its fight reports) as one line of text, to bring a raid you were not in
+-- into your history: "XNRTLOG1:<check>:<base64>". The log only goes in if a leader or officer of your team recorded it.
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local B64V = {}
+for i = 1, 64 do B64V[B64:sub(i, i)] = i - 1 end
+local function b64encode(s)
+	local out = {}
+	for i = 1, #s, 3 do
+		local a, b, c = s:byte(i, i + 2)
+		local n = a * 65536 + (b or 0) * 256 + (c or 0)
+		local c1, c2, c3, c4 = math.floor(n / 262144) % 64, math.floor(n / 4096) % 64, math.floor(n / 64) % 64, n % 64
+		out[#out + 1] = B64:sub(c1 + 1, c1 + 1) .. B64:sub(c2 + 1, c2 + 1) .. (b and B64:sub(c3 + 1, c3 + 1) or "=") .. (c and B64:sub(c4 + 1, c4 + 1) or "=")
+	end
+	return table.concat(out)
+end
+local function b64decode(s)
+	s = s:gsub("[^%w%+/=]", "")
+	local out = {}
+	for i = 1, #s - 3, 4 do
+		local q = {s:byte(i, i + 3)}
+		local v = {}
+		for k = 1, 4 do v[k] = B64V[string.char(q[k])] end
+		if not v[1] or not v[2] then return nil end
+		local n = v[1] * 262144 + v[2] * 4096 + (v[3] or 0) * 64 + (v[4] or 0)
+		out[#out + 1] = string.char(math.floor(n / 65536) % 256)
+		if v[3] then out[#out + 1] = string.char(math.floor(n / 256) % 256) end
+		if v[4] then out[#out + 1] = string.char(n % 256) end
+	end
+	return table.concat(out)
+end
+local function check(s)
+	local sum = 0
+	for i = 1, #s do sum = (sum * 31 + s:byte(i)) % 16777213 end
+	return sum
+end
+function X.ExportLogCode(team, key)
+	local doc = team and team.docs[key]
+	if not doc or type(doc.data) ~= "table" then return nil end
+	local reps = {}
+	for _, b in ipairs(doc.data.bosses or {}) do
+		for _, rk in ipairs(b.reps or {}) do if team.docs[rk] then reps[rk] = team.docs[rk] end end
+	end
+	local body = X.Ser({tm = team.id, key = key, doc = doc, reps = reps})
+	return "XNRTLOG1:" .. check(body) .. ":" .. b64encode(body)
+end
+-- returns the log's data, or nil and what went wrong
+function X.ImportLogCode(team, code)
+	local sum, data = X.Trim(code or ""):match("^XNRTLOG1:(%d+):(.+)$")
+	if not sum then return nil, "that is not an XNRT raid log code" end
+	local body = b64decode(data)
+	if not body or check(body) ~= tonumber(sum) then return nil, "the code is damaged or cut off - copy all of it" end
+	local t = X.Deser(body)
+	if type(t) ~= "table" or type(t.key) ~= "string" or t.key:sub(1, 4) ~= "log:" or type(t.doc) ~= "table" or type(t.doc.data) ~= "table" then
+		return nil, "the code does not hold a raid log"
+	end
+	team = X.GetTeam(t.tm) or team
+	if not team or team.id ~= t.tm then return nil, "this raid log belongs to a raid team you are not in" end
+	if not X.CanEdit(team, t.key, t.doc.by) then return nil, "it was recorded by someone who is not a leader or officer of your team" end
+	local old = team.docs[t.key]
+	if old and (old.rev or 0) >= (t.doc.rev or 0) then return t.doc.data, "you have this raid log already" end
+	team.docs[t.key] = {rev = t.doc.rev or 1, by = t.doc.by, t = t.doc.t, data = t.doc.data}
+	X.Fire("XNRT_DOC", team.id, t.key)
+	if X.ShareDoc then X.ShareDoc(team, t.key) end
+	for rk, rd in pairs(type(t.reps) == "table" and t.reps or {}) do
+		if type(rk) == "string" and rk:sub(1, 4) == "rep:" and type(rd) == "table" and not team.docs[rk] and X.CanEdit(team, rk, rd.by) then
+			team.docs[rk] = {rev = rd.rev or 1, by = rd.by, t = rd.t, data = rd.data}
+			X.Fire("XNRT_DOC", team.id, rk)
+		end
+	end
+	X.Fire("XNRT_LOG")
+	return t.doc.data
+end
+
 -- import members from a pasted list: "Name, Class, Main, Note" per line (tabs or commas)
 function X.ImportMembers(team, text)
 	if not team or not X.CanEdit(team, "members") then return 0 end

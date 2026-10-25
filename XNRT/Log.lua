@@ -168,6 +168,9 @@ function X.StartLogHere()
 	if X.CurrentLogKey(team) then X.EndRaid("a new log was started") end
 	local name, _, _, _, maxPlayers = GetInstanceInfo()
 	startLog(team, name or "Raid", maxPlayers or GetNumGroupMembers())
+	local key = X.CurrentLogKey(team)
+	if key then X.EditDoc(team, key, function(l) l.manual = true end) end
+	X.UpdateCombatLog()
 	return true
 end
 
@@ -430,6 +433,61 @@ readReport = function(team, logKey, id, name, dur)
 	if not InCombatLockdown() then X.After(2, doReadReport) end
 end
 X.On("PLAYER_REGEN_ENABLED", function() if reportWaiting then X.After(2, doReadReport) end end)
+
+-- [[ the game's combat log, for Warcraft Logs ]] while a raid log runs (inside the raid, or one started by hand with
+-- "Start a log here"), leaders and officers write the game's combat log (/combatlog) to Logs\WoWCombatLog*.txt, with
+-- Advanced Combat Logging on (Warcraft Logs needs it). It is turned off again when the raid is over - only if XNRT
+-- turned it on.
+local loggingByUs = false
+local function isLogging()
+	if C_ChatInfo.IsLoggingCombat then return X.Try(C_ChatInfo.IsLoggingCombat) == true end
+	return X.Try(LoggingCombat) == true
+end
+function X.UpdateCombatLog()
+	local team = X.Team()
+	local log = team and X.CurrentLog(team)
+	local _, kind = GetInstanceInfo()
+	local want = X.S().combatLog and log ~= nil and team ~= nil and X.IsLead(team) and IsInGroup() and (kind == "raid" or log.manual == true)
+	local on = isLogging()
+	if want and not on then
+		if X.S().advancedLog and C_CVar and C_CVar.SetCVar then X.Try(C_CVar.SetCVar, "advancedCombatLogging", "1") end
+		X.Try(LoggingCombat, true)
+		loggingByUs = true
+		X.Print("combat log on: the game writes it to Logs\\WoWCombatLog*.txt - upload that with the Warcraft Logs uploader")
+	elseif not want and on and loggingByUs then
+		X.Try(LoggingCombat, false)
+		loggingByUs = false
+		X.Print("combat log off")
+	end
+end
+X.On("XNRT_LOG", function() X.Debounce("combatlog", 1, X.UpdateCombatLog) end)
+X.On("ZONE_CHANGED_NEW_AREA", function() X.Debounce("combatlog", 4, X.UpdateCombatLog) end)
+X.On("PLAYER_ENTERING_WORLD", function() X.Debounce("combatlog", 6, X.UpdateCombatLog) end)
+X.On("GROUP_ROSTER_UPDATE", function() X.Debounce("combatlog", 5, X.UpdateCombatLog) end)
+
+-- the list of all logs ("logindex") is changed by whoever records; two raids at the same time (a split raid) each add
+-- their own entry, and the newer list would drop the other one. Leaders and officers add every log they have that is
+-- missing from it, so the list always ends up with all of them.
+local function healIndex()
+	local team = X.Team()
+	if not team or not X.IsLead(team) then return end
+	local idx = X.Doc(team, "logindex")
+	local listed = {}
+	for _, e in ipairs(idx and idx.list or {}) do listed[e.key] = true end
+	local missing = {}
+	for _, e in ipairs(X.Logs(team)) do
+		if not listed[e.key] then missing[#missing + 1] = {key = e.key, raid = e.log.raid, started = e.log.started} end
+	end
+	if #missing == 0 then return end
+	X.EditDoc(team, "logindex", function(d)
+		d.list = d.list or {}
+		for _, m in ipairs(missing) do d.list[#d.list + 1] = m end
+		table.sort(d.list, function(a, b) return (a.started or 0) > (b.started or 0) end)
+	end)
+end
+X.On("XNRT_DOC", function(_, key)
+	if key == "logindex" or key:sub(1, 4) == "log:" then X.Debounce("healindex", 6, healIndex) end
+end)
 
 -- [[ history numbers ]]
 -- attendance of a player (and their alts) over the team's last `n` logs: raids attended, raids, boss kills present, kills

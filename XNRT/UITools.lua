@@ -4,7 +4,7 @@ local K, UI = X.K, X.UI
 
 local P
 local sub = "checks"
-local SUBS = {{"checks", "Buffs & consumables"}, {"raid", "Timers, invites, marks"}, {"versions", "Who has XNRT"}}
+local SUBS = {{"checks", "Buffs & consumables"}, {"raid", "Timers, invites, marks"}, {"loot", "Loot rules"}, {"versions", "Who has XNRT"}}
 
 local function team() return X.Team() end
 local function canEdit() local t = team() return t and X.IsLead(t) end
@@ -70,12 +70,18 @@ local function build(panel)
 	r.invSignups:SetPoint("TOPLEFT", 0, y)
 	r.invLayout = K.Button(r, "Invite a layout...", 140, 22, function(self)
 		local items = {}
+		local function invite(l, from, to)
+			local names = {}
+			for g = from, to do for _, n in ipairs(l.groups[g] or {}) do names[#names + 1] = n end end
+			X.InviteNames(names)
+		end
 		for _, l in ipairs(X.Layouts(team())) do
-			items[#items + 1] = {text = l.name, func = function()
-				local names = {}
-				for g = 1, 8 do for _, n in ipairs(l.groups[g] or {}) do names[#names + 1] = n end end
-				X.InviteNames(names)
-			end}
+			items[#items + 1] = {text = l.name .. (l.split and ": everyone" or ""), func = function() invite(l, 1, 8) end}
+			-- a split raid: each raid leader invites their half
+			if l.split then
+				items[#items + 1] = {text = "   " .. l.name .. ": raid 1 (groups 1-2)", func = function() invite(l, 1, 2) end}
+				items[#items + 1] = {text = "   " .. l.name .. ": raid 2 (groups 3-4)", func = function() invite(l, 3, 4) end}
+			end
 		end
 		if #items == 0 then items[1] = {text = "no layouts yet (Roster tab)", disabled = true} end
 		K.Menu(self, items)
@@ -121,6 +127,54 @@ local function build(panel)
 	r.markMod:SetPoint("TOPLEFT", 0, y - 34)
 	r.markOrder = K.Button(r, "Mark order...", 110, 20, function(self) UI.OpenMarkOrder(self) end)
 	r.markOrder:SetPoint("LEFT", r.markMod, "RIGHT", 4, 0)
+
+	-- [[ loot rules ]]
+	local lr = CreateFrame("Frame", nil, P)
+	lr:SetPoint("TOPLEFT", 0, -28)
+	lr:SetSize(UI.W, UI.H - 28)
+	P.loot = lr
+	lr.enabled = K.Check(lr, "Use these rules when I open a corpse", function(v) X.S().lootRules.enabled = v UI.Refresh(true) end)
+	lr.enabled:SetPoint("TOPLEFT", 0, 0)
+	lr.raidOnly = K.Check(lr, "Only inside raids", function(v) X.S().lootRules.raidOnly = v end)
+	lr.raidOnly:SetPoint("TOPLEFT", 300, 0)
+	lr.help = K.Label(lr, "Master loot: items of the loot threshold and better go to anyone in the raid; cheaper items can only be picked up by you. " ..
+		"Without master loot, \"Give to me\" picks the item up. Coins are left alone.", "GameFontDisableSmall")
+	lr.help:SetPoint("TOPLEFT", 0, -28)
+	lr.help:SetWidth(UI.W - 20)
+	lr.rows = {}
+	for q = 0, 5 do
+		local row = CreateFrame("Frame", nil, lr)
+		row:SetSize(UI.W, 26)
+		row:SetPoint("TOPLEFT", 0, -60 - q * 30)
+		row.label = K.Label(row, "|cff" .. X.QUALITY_HEX[q] .. X.QUALITY_NAMES[q] .. "|r", "GameFontNormal")
+		row.label:SetPoint("LEFT", 4, 0)
+		row.label:SetWidth(100)
+		row.act = K.Button(row, "", 260, 22, function(self)
+			K.Menu(self, {
+				{text = X.LOOT_ACTIONS.leave, checked = (X.S().lootRules[q] or {}).act == "leave", func = function() X.SetLootRule(q, "leave") UI.Refresh(true) end},
+				{text = X.LOOT_ACTIONS.me, checked = (X.S().lootRules[q] or {}).act == "me", func = function() X.SetLootRule(q, "me") UI.Refresh(true) end},
+				{text = X.LOOT_ACTIONS.player .. "...", checked = (X.S().lootRules[q] or {}).act == "player", func = function()
+					K.Menu(self, UI.PlayerMenuItems(function(name) X.SetLootRule(q, "player", name) UI.Refresh(true) end))
+				end},
+			})
+		end)
+		row.act:SetPoint("LEFT", 110, 0)
+		row.who = K.Label(row, "")
+		row.who:SetPoint("LEFT", row.act, "RIGHT", 10, 0)
+		lr.rows[q] = row
+	end
+	lr.allMe = K.Button(lr, "Everything to me", 140, 22, function() for q = 0, 5 do X.SetLootRule(q, "me") end UI.Refresh(true) end)
+	lr.allMe:SetPoint("TOPLEFT", 0, -60 - 6 * 30 - 6)
+	lr.allLeave = K.Button(lr, "Leave everything", 140, 22, function() for q = 0, 5 do X.SetLootRule(q, "leave") end UI.Refresh(true) end)
+	lr.allLeave:SetPoint("LEFT", lr.allMe, "RIGHT", 6, 0)
+	lr.threshold = K.Label(lr, "", "GameFontHighlightSmall")
+	lr.threshold:SetPoint("TOPLEFT", 0, -60 - 7 * 30 - 8)
+	lr.threshold:SetWidth(UI.W - 20)
+	lr.setThreshold = K.Button(lr, "", 260, 22, function()
+		local q = X.LowestGivenQuality()
+		if q then X.Try(SetLootThreshold, math.max(2, q)) X.After(0.5, function() UI.Refresh(true) end) end
+	end)
+	lr.setThreshold:SetPoint("TOPLEFT", 0, -60 - 7 * 30 - 30)
 
 	-- [[ versions ]]
 	local v = CreateFrame("Frame", nil, P)
@@ -204,6 +258,7 @@ local function refresh()
 	P.checks:SetShown(sub == "checks")
 	P.raid:SetShown(sub == "raid")
 	P.versions:SetShown(sub == "versions")
+	P.loot:SetShown(sub == "loot")
 	local edit = canEdit()
 	if sub == "checks" then
 		local c = P.checks
@@ -254,6 +309,27 @@ local function refresh()
 			" and move the mouse over enemies: they get " .. table.concat(order, " ") .. " in that order. It starts over after combat.")
 		local modText = {NONE = "key binding only", ALT = "or hold Alt", CTRL = "or hold Ctrl", SHIFT = "or hold Shift"}
 		r.markMod:SetText(modText[X.S().markModifier] or "key binding only")
+	elseif sub == "loot" then
+		local lr = P.loot
+		local rules = X.S().lootRules
+		lr.enabled:SetChecked(rules.enabled)
+		lr.raidOnly:SetChecked(rules.raidOnly)
+		for q = 0, 5 do
+			local r = rules[q] or {act = "leave"}
+			local row = lr.rows[q]
+			row.act:SetText(r.act == "player" and "Give to a player" or (X.LOOT_ACTIONS[r.act] or X.LOOT_ACTIONS.leave))
+			row.who:SetText(r.act == "player" and (r.who and X.ColorName(r.who, X.ClassOf(r.who)) or "|cffff7777pick a player|r") or "")
+		end
+		local threshold = X.Try(GetLootThreshold)
+		local method = X.Try(C_PartyInfo.GetLootMethod)
+		local lowest = X.LowestGivenQuality()
+		lr.threshold:SetText("Loot method now: |cffffffff" .. (method == 2 and "master loot" .. (X.MasterLooterIsMe() and " (you)" or " (someone else)") or "not master loot") ..
+			"|r.   Loot threshold: |cff" .. X.QUALITY_HEX[threshold or 2] .. (X.QUALITY_NAMES[threshold or 2] or "?") .. "|r." ..
+			((lowest and threshold and lowest < threshold) and ("  |cffff7777Your rules give " .. X.QUALITY_NAMES[lowest] .. " items to players, but the threshold is " ..
+				X.QUALITY_NAMES[threshold] .. ".|r") or ""))
+		local fix = lowest and threshold and lowest < threshold and lowest >= 2
+		lr.setThreshold:SetShown(fix and X.HasRaidPower())
+		if fix then lr.setThreshold:SetText("Set the loot threshold to " .. X.QUALITY_NAMES[lowest]) end
 	else
 		local v = P.versions
 		local items = {}

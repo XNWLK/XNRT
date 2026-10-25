@@ -445,6 +445,38 @@ function W.newPlayer(name, class, opts)
 		GetEventInfo = function() return openEvent and {title = openEvent.title} end,
 	}
 	env.C_DateAndTime = {GetCurrentCalendarTime = function() return {year = 2026, month = 11, monthDay = 1, weekday = 1, hour = 12, minute = 0} end}
+	-- the combat log (/combatlog) and settings
+	p.cvars = {}
+	env.LoggingCombat = function(state) if state ~= nil then p.combatLogging = state and true or false end return p.combatLogging == true end
+	env.C_ChatInfo.IsLoggingCombat = function() return p.combatLogging == true end
+	env.C_CVar = {SetCVar = function(k, v) p.cvars[k] = v end, GetCVar = function(k) return p.cvars[k] end}
+	-- an open corpse: p.loot = {{id = itemID, count = 1}, ...}; W.given = {{to = name, id = itemID, how = "master" / "self"}}
+	env.GetNumLootItems = function() return p.loot and #p.loot or 0 end
+	env.GetLootSlotType = function(i) local s = p.loot and p.loot[i] return (s and not s.taken) and 1 or 0 end
+	env.GetLootSlotInfo = function(i)
+		local s = p.loot and p.loot[i]
+		if not s or s.taken then return nil end
+		local it = W.items[s.id]
+		return "icon", it.name, s.count or 1, nil, it.q, false
+	end
+	env.GetLootSlotLink = function(i) local s = p.loot and p.loot[i] return s and W.link(s.id) end
+	env.LootSlot = function(i)
+		local s = p.loot and p.loot[i]
+		if s and not s.taken then s.taken = true W.given = W.given or {} W.given[#W.given + 1] = {to = p.name, id = s.id, how = "self"} end
+	end
+	env.IsMasterLooter = function() return W.masterLooter == p.name end
+	env.GetLootThreshold = function() return W.lootThreshold or 2 end
+	env.SetLootThreshold = function(q) if W.group and W.group.leader == p.name then W.lootThreshold = q end end
+	env.GetMasterLootCandidate = function(i, c) local n = W.members()[c] return n and short(n) end
+	env.GiveMasterLoot = function(i, c)
+		local s = p.loot and p.loot[i]
+		local n = W.members()[c]
+		if s and not s.taken and n and W.masterLooter == p.name and W.items[s.id].q >= (W.lootThreshold or 2) then
+			s.taken = true
+			W.given = W.given or {}
+			W.given[#W.given + 1] = {to = n, id = s.id, how = "master"}
+		end
+	end
 
 	-- load the addon (players without XNRT only exist on the server side)
 	local X = {}

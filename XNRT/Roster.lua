@@ -141,14 +141,136 @@ function X.Layouts(team)
 	local d = X.Doc(team or X.Team(), "layouts")
 	return (d and d.list) or {}
 end
-function X.SaveLayout(team, name, groups)
+function X.SaveLayout(team, name, groups, split)
 	return X.EditDoc(team, "layouts", function(d)
 		d.list = d.list or {}
 		for _, l in ipairs(d.list) do
-			if l.name == name then l.groups = groups return end
+			if l.name == name then l.groups = groups l.split = split or l.split return end
 		end
-		d.list[#d.list + 1] = {name = name, groups = groups}
+		d.list[#d.list + 1] = {name = name, groups = groups, split = split}
 	end)
+end
+
+-- [[ roles ]] "tank" / "healer" / "dps": set on the member (Roster tab, right-click), else what the game says, else
+-- a guess from the class (priests heal, everyone else deals damage)
+X.ROLE_NAMES = {tank = "Tank", healer = "Healer", dps = "Damage"}
+function X.RoleOf(name, team)
+	local m = X.Members(team)[name]
+	if m and m.role then return m.role end
+	local r = X.RaidByName()[name]
+	if r and r.role == "TANK" then return "tank" end
+	if r and r.role == "HEALER" then return "healer" end
+	local class = (m and m.class) or (r and r.class)
+	if class == "PRIEST" then return "healer" end
+	return "dps"
+end
+
+-- a player's strength for balancing: their average damage + healing per second in the team's fight reports
+-- (the last 10 that have them), or nil when there are none
+function X.PlayerStrength(team, name)
+	team = team or X.Team()
+	local keys = X.DocKeys(team, "rep:")
+	local total, n = 0, 0
+	for i = #keys, 1, -1 do
+		local rep = X.Doc(team, keys[i])
+		local p = rep and rep.players and rep.players[name]
+		if p and rep.dur and rep.dur > 0 then
+			total = total + ((p.d or 0) + (p.h or 0)) / rep.dur
+			n = n + 1
+			if n >= 10 then break end
+		end
+	end
+	return n > 0 and total / n or nil
+end
+
+-- [[ splitting the raid ]] two raids of equal strength: tanks, healers and damage dealers spread evenly, classes spread
+-- so both get the class buffs, strength (from the fight reports) balanced. The leader stays in raid 1 (groups 1-2),
+-- `lead2` goes to raid 2 (groups 3-4). Returns the groups and a summary per raid.
+function X.SplitRaid(names, lead2, team, me)
+	team = team or X.Team()
+	me = me or X.Me()
+	local known, sum = {}, 0
+	for _, n in ipairs(names) do
+		local s = X.PlayerStrength(team, n)
+		known[n] = s
+		if s then sum = sum + s end
+	end
+	local count = 0
+	for _ in pairs(known) do count = count + 1 end
+	local average = count > 0 and sum / count or 100
+	local ROLE_ORDER = {tank = 1, healer = 2, dps = 3}
+	local people = {}
+	for _, n in ipairs(names) do
+		people[#people + 1] = {name = n, role = X.RoleOf(n, team), class = X.ClassOf(n, team) or "?", power = known[n] or average}
+	end
+	table.sort(people, function(a, b)
+		if ROLE_ORDER[a.role] ~= ROLE_ORDER[b.role] then return ROLE_ORDER[a.role] < ROLE_ORDER[b.role] end
+		if a.power ~= b.power then return a.power > b.power end
+		return a.name < b.name
+	end)
+	local half = math.ceil(#people / 2)
+	local sides = {{list = {}, roles = {}, classes = {}, power = 0}, {list = {}, roles = {}, classes = {}, power = 0}}
+	local function put(p, side)
+		local s = sides[side]
+		s.list[#s.list + 1] = p
+		s.roles[p.role] = (s.roles[p.role] or 0) + 1
+		s.classes[p.class] = (s.classes[p.class] or 0) + 1
+		s.power = s.power + p.power
+	end
+	for _, p in ipairs(people) do
+		if p.name == me then put(p, 1) p.placed = true end
+		if lead2 and p.name == lead2 then put(p, 2) p.placed = true end
+	end
+	for _, p in ipairs(people) do
+		if not p.placed then
+			local a, b = sides[1], sides[2]
+			local pick
+			if #a.list >= half then pick = 2
+			elseif #b.list >= half then pick = 1
+			elseif (a.roles[p.role] or 0) ~= (b.roles[p.role] or 0) then pick = (a.roles[p.role] or 0) < (b.roles[p.role] or 0) and 1 or 2
+			elseif (a.classes[p.class] or 0) ~= (b.classes[p.class] or 0) then pick = (a.classes[p.class] or 0) < (b.classes[p.class] or 0) and 1 or 2
+			else pick = a.power <= b.power and 1 or 2 end
+			put(p, pick)
+		end
+	end
+	local groups = {}
+	for g = 1, 8 do groups[g] = {} end
+	local summary = {}
+	for side = 1, 2 do
+		local list = {}
+		for _, p in ipairs(sides[side].list) do list[#list + 1] = p.name end
+		list = X.SortByClass(list, team)
+		local first = side == 1 and 1 or 3
+		for i, n in ipairs(list) do
+			local g = first + math.floor((i - 1) / 5)
+			if g > 8 then break end
+			table.insert(groups[g], n)
+		end
+		local s = sides[side]
+		summary[side] = {players = #s.list, tank = s.roles.tank or 0, healer = s.roles.healer or 0, dps = s.roles.dps or 0,
+			power = math.floor(s.power + 0.5), measured = count > 0}
+	end
+	return groups, summary
+end
+-- the split made into a saved layout ("Split 01-15")
+function X.SaveSplit(team, lead2)
+	local names = {}
+	for _, m in ipairs(X.Raid()) do names[#names + 1] = m.name end
+	local groups, summary = X.SplitRaid(names, lead2, team)
+	local name = "Split " .. date("%m-%d %H:%M")
+	X.SaveLayout(team, name, groups, {lead2 = lead2, summary = summary})
+	return name, summary
+end
+function X.SplitText(split)
+	if not split or not split.summary then return "" end
+	local parts = {}
+	for side = 1, 2 do
+		local s = split.summary[side]
+		parts[#parts + 1] = "Raid " .. side .. " (groups " .. (side == 1 and "1-2" or "3-4") .. "): " .. s.players .. " players, " ..
+			s.tank .. " tank" .. (s.tank == 1 and "" or "s") .. ", " .. s.healer .. " healer" .. (s.healer == 1 and "" or "s") .. ", " .. s.dps .. " damage" ..
+			(s.measured and (", about " .. X.Num(s.power) .. " damage+healing per second") or "")
+	end
+	return table.concat(parts, "\n") .. (split.lead2 and ("\nRaid 2 is led by " .. X.Short(split.lead2)) or "")
 end
 function X.DeleteLayout(team, name)
 	return X.EditDoc(team, "layouts", function(d)

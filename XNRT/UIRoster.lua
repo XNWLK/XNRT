@@ -226,6 +226,35 @@ local function build(panel)
 	P.help:SetWidth(620)
 	P.stopBtn = K.Button(P, "Stop moving", 100, 20, function() X.StopMover() end)
 	P.stopBtn:SetPoint("TOPLEFT", 0, -340)
+	-- splitting a 20-player raid into two 10-player raids
+	P.splitBtn = K.Button(P, "Split into two raids...", 170, 22, function(self)
+		local t = team()
+		local items = {{text = "Who leads the second raid?", isTitle = true}}
+		local raid = X.Raid()
+		table.sort(raid, function(a, b)
+			local ra, rb = X.ROLE_RANK[X.Role(t, a.name)], X.ROLE_RANK[X.Role(t, b.name)]
+			if ra ~= rb then return ra > rb end
+			return a.name < b.name
+		end)
+		for _, m in ipairs(raid) do
+			if m.name ~= X.Me() then
+				local role = X.Role(t, m.name)
+				items[#items + 1] = {text = X.ColorName(m.name, m.class) .. (role ~= "raider" and ("  |cff66ccff" .. role .. "|r") or ""), func = function()
+					local name = X.SaveSplit(t, m.name)
+					view = name
+					selected = nil
+					UI.Refresh(true)
+				end}
+			end
+		end
+		if #items == 1 then items[2] = {text = "you are not in a raid", disabled = true} end
+		K.Menu(self, items)
+	end)
+	P.splitBtn:SetPoint("TOPLEFT", 0, -372)
+	K.Tooltip(P.splitBtn, "Split into two raids", "Makes a layout of two equally strong raids: tanks, healers and damage dealers spread evenly, classes spread, strength balanced from the fight reports. You stay in raid 1 (groups 1-2), the player you pick leads raid 2 (groups 3-4). Apply it, then groups 3-4 leave and their leader invites them (Tools > Invites).")
+	P.splitInfo = K.Label(P, "", "GameFontHighlightSmall")
+	P.splitInfo:SetPoint("TOPLEFT", 0, -402)
+	P.splitInfo:SetWidth(620)
 
 	-- right side: members / sign-ups
 	local rx = 640
@@ -314,6 +343,11 @@ local function memberMenu(name)
 			{text = "Note...", func = function() K.Ask("Note for " .. X.Short(name), m.note or "", false, function(v) X.SetMember(t, name, {note = X.Trim(v), class = m.class or X.ClassOf(name)}) end) end},
 		}
 		if m.main then items[#items + 1] = {text = "Not an alt any more", func = function() X.SetMember(t, name, {main = false}) end} end
+		local roleItems = {}
+		for _, r in ipairs({"tank", "healer", "dps"}) do
+			roleItems[#roleItems + 1] = {text = X.ROLE_NAMES[r], checked = X.RoleOf(name, t) == r, func = function() X.SetMember(t, name, {role = r, class = m.class or X.ClassOf(name)}) end}
+		end
+		items[#items + 1] = {text = "Role (" .. X.ROLE_NAMES[X.RoleOf(name, t)] .. ")...", func = function() K.Menu(P.list, roleItems) end}
 		local classItems = {}
 		for _, c in ipairs(X.CLASSES) do classItems[#classItems + 1] = {text = "|cff" .. X.ClassHex(c) .. X.CLASS_NAMES[c] .. "|r", func = function() X.SetMember(t, name, {class = c}) end} end
 		items[#items + 1] = {text = "Class...", func = function() K.Menu(P.list, classItems) end}
@@ -378,6 +412,9 @@ local function refresh()
 		P.info:SetText("Layout '" .. view .. "': " .. count .. " players" .. (missing > 0 and (", |cffff7777" .. missing .. " not in the raid|r") or ""))
 	end
 	P.stopBtn:SetShown(X.MoverBusy())
+	P.splitBtn:SetShown(edit and IsInRaid())
+	local l = view ~= "raid" and currentLayout()
+	P.splitInfo:SetText(l and l.split and X.SplitText(l.split) or "")
 	if not edit then
 		P.help:SetText("You can look at everything; leaders and officers change it.")
 	elseif view == "raid" then
@@ -398,12 +435,14 @@ local function refresh()
 		for _, name in ipairs(names) do
 			local m = members[name] or {}
 			local text = X.ColorName(name, m.class or (raidMap[name] and raidMap[name].class))
+			local role = X.RoleOf(name, t)
+			if role ~= "dps" then text = text .. (role == "tank" and " |cffc69b6dtank|r" or " |cff33ff99healer|r") end
 			if m.main then text = text .. " |cff999999alt of " .. X.Short(m.main) .. "|r" end
 			if m.note then text = text .. " |cff777777" .. m.note .. "|r" end
 			if raidMap[name] then text = "|cff33ff33+|r " .. text end
 			items[#items + 1] = {name = name, text = text, menu = memberMenu(name)}
 		end
-		P.signupTitle:SetText("|cff33ff33+|r = in the raid. Right-click: main / alt, note, class.")
+		P.signupTitle:SetText("|cff33ff33+|r = in the raid. Right-click: role, main / alt, note, class.")
 		P.list:SetItems(items, "No members yet - they are added when you raid together.")
 	else
 		local s = X.Signups(t)

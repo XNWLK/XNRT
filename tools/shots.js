@@ -14,6 +14,8 @@ const SHOTS = [
   ['5-history-players', 'xn-history-bare~Players~Gorak'],
   ['6-tools', 'xn-tools-bare'],
   ['7-team-roles', 'xn-team-bare'],
+  ['10-split-layout', 'xn-roster-bare~View: the raid now~Layout: Split'],
+  ['11-loot-rules', 'xn-tools-bare~Loot rules'],
   ['8-raider-assignments', 'tor-assign-bare'],
   ['9-raider-reminder', 'tor-closed-bare'],
 ];

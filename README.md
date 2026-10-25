@@ -12,6 +12,8 @@ Type `/xnrt` in the game.
 - **Sort groups by class**: every group in your class order (for example Warlock, Warlock, Mage, Mage, Shaman), with
   one click. Nobody changes group; only the order inside each group changes.
 - Saved **layouts**: plan the groups ahead, then apply a layout to the raid in one go.
+- **Split the raid**: one 20-player raid into two equally strong 10-player raids (tanks, healers, classes and
+  strength spread evenly). Each half's leader invites their players with one click.
 - **Members**: class, main / alt, a note per player.
 - **Sign-ups** from an in-game calendar event, or pasted (a Discord sign-up list, a spreadsheet column).
   Invite everyone who said yes with one click, or turn the sign-ups into a group layout.
@@ -29,6 +31,9 @@ Type `/xnrt` in the game.
 - **Loot**: who got what, from which boss - master loot, free for all and rolls alike. Leaders and officers can fix an
   entry (given to someone else, disenchanted, guild bank).
 - **Attendance**: who was there, for how many boss kills, plus a bench.
+- **Raids you were not in** (the other half of a split raid): its leader sends you a code to import - or it arrives by
+  itself the next time you are in a group together.
+- **Combat log for Warcraft Logs**: turned on with the raid log (Advanced Combat Logging too), off when the raid ends.
 - **Fight reports** after each kill, from the game's own damage meter: damage, healing, interrupts, dispels,
   avoidable damage taken, deaths.
 
@@ -42,6 +47,8 @@ Type `/xnrt` in the game.
 - **Consumables check**: everyone with XNRT counts the items you choose in their bags.
 - Pull timer and break timer (the break shows for everyone with XNRT).
 - One-click invites, and invites for players who whisper "inv".
+- **Loot rules** for the master looter: for each rarity - leave it, give it to yourself, or give it to one player -
+  done by itself when you open a corpse.
 - **Mouseover marking**: hold a key and move the mouse over enemies - skull, cross, square ... in your order.
 - **Summons**: raiders ask for a summon with one click; warlocks get a list to click through. Players in another
   zone are listed by themselves.

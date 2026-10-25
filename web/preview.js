@@ -214,7 +214,7 @@
   window.XNRT_TAB = function (tab) { run('DEMO.viewers.' + viewer + '.X.UI.Select(' + q(tab) + ')', '=tab'); step(0.05); };
   // the address can pick a person and a tab: #raid, #tor-assign, #ann-history; "~report" clicks the first fight report,
   // "-closed" closes the window (to see the reminder), "-bare" shows only the game screen (for pictures)
-  var hash = location.hash.replace(/^#/, '').split('~');
+  var hash = decodeURIComponent(location.hash.replace(/^#/, '')).split('~');
   var parts = hash[0].split('-');
   parts.forEach(function (p) { if (p === 'xn' || p === 'ann' || p === 'tor') viewer = p; });
   setViewer(viewer);

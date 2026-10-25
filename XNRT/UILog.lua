@@ -178,6 +178,10 @@ function UI.LogView(parent, w, h)
 		K.Menu(self, {
 			{text = "For Discord", func = function() K.ShowText("Raid log", X.ExportLog(log)) end},
 			{text = "As CSV (spreadsheet)", func = function() K.ShowText("Raid log (CSV)", X.ExportLog(log, "csv")) end},
+			{text = "As a code for another XNRT", func = function()
+				local code = X.ExportLogCode(team(), v.key)
+				if code then K.ShowText("Raid log code - paste it into History > Import a raid log", code) end
+			end},
 		})
 	end)
 	v.benchBtn:SetPoint("BOTTOMLEFT", 0, 0)
@@ -301,7 +305,7 @@ local function buildHistory(panel)
 	Hs.playersTab:SetPoint("LEFT", Hs.raidsTab, "RIGHT", 4, 0)
 	Hs.playersTab:SetLabel("Players")
 	Hs.playersTab:SetScript("OnClick", function() mode = "players" UI.Refresh(true) end)
-	Hs.list = K.List(Hs, 250, UI.H - 60, 20, function(row, item)
+	Hs.list = K.List(Hs, 250, UI.H - 86, 20, function(row, item)
 		row:SetLabel(item.text)
 		row:SetSelected((mode == "raids" and item.key == pickedLog) or (mode == "players" and item.name == pickedPlayer))
 		row:SetScript("OnClick", function()
@@ -331,6 +335,19 @@ local function buildHistory(panel)
 		})
 	end)
 	Hs.exportAtt:SetPoint("LEFT", Hs.older, "RIGHT", 4, 0)
+	Hs.import = K.Button(Hs, "Import a raid log...", 140, 20, function()
+		K.Ask("Paste a raid log code (Export > As a code for another XNRT, from the raid's leader)", "", true, function(code)
+			local log, problem = X.ImportLogCode(team(), code)
+			if log and not problem then
+				X.Print("raid log added: " .. tostring(log.raid) .. " " .. X.Date(log.started) .. " (recorded by " .. X.Short(log.recorder) .. ")")
+			else
+				X.Print("not added: " .. tostring(problem))
+			end
+			UI.Refresh(true)
+		end, "Import")
+	end)
+	Hs.import:SetPoint("BOTTOMLEFT", Hs.older, "TOPLEFT", 0, 4)
+	K.Tooltip(Hs.import, "Import a raid log", "For a raid you were not in, for example the second half of a split raid. It also comes by itself the next time you are in a group with the player who recorded it.")
 	Hs.view = UI.LogView(Hs, UI.W - 262, UI.H - 30)
 	Hs.view:SetPoint("TOPLEFT", 262, 0)
 	Hs.player = CreateFrame("Frame", nil, Hs)

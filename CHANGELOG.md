@@ -1,7 +1,17 @@
 # Changelog
 
-## v0.1.1
+## v0.2.0
 
+- Split the raid: one click makes a layout of two equally strong raids (groups 1-2 stay with you, groups 3-4 go with
+  the player you pick): tanks, healers and damage dealers spread, classes spread, strength balanced from the fight
+  reports. Each raid leader invites their half (Tools > Invites). Members have a role (tank, healer, damage).
+- Raid logs of a raid you were not in: the other raid's leader exports a code (Export > As a code for another XNRT)
+  and you import it (History > Import a raid log). It also arrives by itself the next time you are in a group with them.
+- Combat log for Warcraft Logs: when a raid log starts (also with "Start a log here"), leaders and officers write the
+  game's combat log, with Advanced Combat Logging on; it stops when the raid is over. On / off in the Team tab.
+- Loot rules (Tools > Loot rules): for each rarity - leave it, give it to me, or give it to a player - done by itself
+  when you open a corpse. "Everything to me" in one click. Shows the loot method and threshold, and can set the
+  threshold so your rules work.
 - WoW: Forever's names: players are "First Last" (first name + surname) everywhere - roster, sign-ups, assignments,
   loot, attendance, fight reports. Pasted sign-ups understand two-word names in any case.
 - Add loot: one box for the item (or shift-click it in), one for the character; a first name is enough when only

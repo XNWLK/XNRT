@@ -247,6 +247,22 @@ X.AskConsumables()
 A(ps[5]).AskSummon(true) -- Sha needs a summon
 W.advance(10)
 
+-- a saved split into two 10-player raids (Ann leads raid 2), master loot with example loot rules
+X.SetMember(team, full("Gorak"), {class = "WARRIOR", note = "main tank", role = "tank"})
+X.SetMember(team, full("Tor"), {class = "WARRIOR", note = "off tank", role = "tank"})
+X.SetMember(team, full("Fenn"), {class = "DRUID", role = "healer"})
+X.SetMember(team, full("Oak"), {class = "DRUID", role = "healer"})
+X.SetMember(team, full("Sha"), {class = "SHAMAN", role = "healer"})
+X.SetMember(team, full("Tika"), {class = "SHAMAN", role = "healer"})
+X.SaveSplit(team, full("Ann"))
+W.masterLooter = full("Xn")
+W.lootThreshold = 2
+local rules = X.S().lootRules
+rules.enabled = true
+X.SetLootRule(0, "leave") X.SetLootRule(1, "leave")
+X.SetLootRule(2, "player", full("Tika")) X.SetLootRule(3, "me") X.SetLootRule(4, "leave") X.SetLootRule(5, "leave")
+W.advance(5)
+
 -- open the window for the three players you can look through
 for _, p in ipairs({xn, ann, tor}) do
 	p.env.SlashCmdList.XNRT("")
