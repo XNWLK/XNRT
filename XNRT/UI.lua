@@ -51,7 +51,7 @@ function UI.Refresh(now)
 	if now then run() else X.Debounce("ui", 0.15, run) end
 end
 for _, e in ipairs({"XNRT_LOG", "XNRT_LOOT", "XNRT_TEAMS", "XNRT_ROLES", "XNRT_PEERS", "XNRT_BUFFCHECK", "XNRT_CONSUMABLES",
-	"XNRT_MOVER", "XNRT_BREAK", "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED", "XNRT_LOCKOUTS"}) do
+	"XNRT_MOVER", "XNRT_LAYOUTS", "XNRT_BREAK", "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED", "XNRT_LOCKOUTS"}) do
 	X.On(e, function() UI.Refresh() end)
 end
 
@@ -194,7 +194,8 @@ local HELP = {
 	"/xnrt - open the window",
 	"/xnrt start - start a log   /xnrt stop - stop the log",
 	"/xnrt pull [seconds] - pull timer   /xnrt break [minutes] - break (0 stops it)",
-	"/xnrt sort - sort raid groups by class order",
+	"/xnrt sort - sort raid groups by class order   /xnrt ground - show / hide the ground markers",
+	"/xnrt lootdebug - what the loot window and the loot rules see (to find problems)",
 	"/xnrt check - buff check   /xnrt ready - ready check",
 	"/xnrt comm - what XNRT sends and receives (to find problems)",
 	"/xnrt minimap - show / hide the minimap button",

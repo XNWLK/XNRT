@@ -173,7 +173,7 @@ function X.ClassIcon(class, size)
 	size = size or 14
 	return "|TInterface\\Icons\\ClassIcon_" .. CLASS_FILE[class] .. ":" .. size .. ":" .. size .. "|t"
 end
-local ROLE_ICON = {tank = "Ability_Warrior_DefensiveStance", healer = "Spell_Holy_FlashHeal", dps = "Ability_DualWield"}
+local ROLE_ICON = {tank = "Ability_Warrior_DefensiveStance", healer = "Spell_Holy_FlashHeal", dps = "Ability_DualWield", damage = "Ability_DualWield"}
 function X.RoleIcon(role, size)
 	if not role or not ROLE_ICON[role] then return "" end
 	size = size or 12
