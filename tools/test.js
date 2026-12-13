@@ -53,6 +53,9 @@ for (const f of fs.readdirSync(__dirname).filter(f => /^world-.*\.lua$/.test(f))
 for (const f of files) { setString('__src', fs.readFileSync(path.join(ROOT, 'XNRT', f), 'utf8')); run(`W.source(${JSON.stringify(f)}, __src)`, '=src'); }
 run(`W.addonFiles({${files.map(f => JSON.stringify(f)).join(',')}})`, '=files');
 setString('FILTER', process.argv[2] || '');
+// a raid log code made by Xn's WCL analyzer page from a made-up Warcraft Logs report (tests-6-wcl.lua); XNRT_WCL_CODE = another file
+const WCL = process.env.XNRT_WCL_CODE || path.join(__dirname, 'fixtures', 'wcl-raid.txt');
+if (fs.existsSync(WCL)) setString('WCL_CODE', fs.readFileSync(WCL, 'utf8').trim());
 setString('DEMO_SRC', fs.readFileSync(path.join(ROOT, 'web', 'demo.lua'), 'utf8')); // the preview's demo raid, for checks of it
 for (const f of fs.readdirSync(__dirname).filter(f => /^tests.*\.lua$/.test(f)).sort())
   run(fs.readFileSync(path.join(__dirname, f), 'utf8'), '@' + f);

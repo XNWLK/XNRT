@@ -265,8 +265,17 @@ local function cleanList(t, keyed)
 	end
 	return out
 end
+-- a log made from a Warcraft Logs report carries the report's code (wcl): the same report is the same log
 local function sameLog(a, b)
+	if a.wcl or b.wcl then return a.wcl == b.wcl end
 	return a.started == b.started and (a.by or "") == (b.by or "")
+end
+-- a log of the game and a Warcraft Logs copy of the same night: more than half of the shorter one at the same time
+local function sameNight(a, b)
+	if (a.wcl ~= nil) == (b.wcl ~= nil) then return false end
+	local s1, e1, s2, e2 = a.started or 0, a.stopped or X.Now(), b.started or 0, b.stopped or X.Now()
+	local both = math.min(e1, e2) - math.max(s1, s2)
+	return both > 0 and both * 2 > math.max(1, math.min(e1 - s1, e2 - s2))
 end
 
 -- returns the log as it is now in my logs, and a problem or a note (nil when it went in as new)
@@ -298,16 +307,19 @@ function X.ImportLogCode(code)
 	if type(log.team) ~= "string" or X.Trim(log.team) == "" then log.team = nil end
 	if type(log.zone) ~= "string" then log.zone = nil end
 	if type(log.by) ~= "string" then log.by = nil end
+	if type(log.wcl) ~= "string" or log.wcl == "" then log.wcl = nil end
 	log.kills = tonumber(log.kills) or 0
 	log.combatLog = nil
 	-- a log still running when it was shared ends at its last event here: it never runs on this computer
 	if not log.stopped then log.stopped = lastActivity(log) log.wasRunning = true end
 	log.imported = X.Now()
-	-- the same log again: kept once (a newer copy of a log that was still running replaces the older one)
+	-- the same log again: kept once (a newer copy of a log that was still running, or of a Warcraft Logs report that grew,
+	-- replaces the older one; its team stays)
 	for id, mine in pairs(XNRTDB.logs) do
 		if sameLog(mine, log) then
-			if mine.imported and mine.wasRunning and log.stopped > (mine.stopped or 0) then
+			if mine.imported and (mine.wasRunning or mine.wcl) and log.stopped > (mine.stopped or 0) then
 				log.id = id
+				log.team = log.team or mine.team
 				XNRTDB.logs[id] = log
 				X.Fire("XNRT_LOG")
 				return log, "updated: this code has more of that raid than the copy you had"
@@ -320,5 +332,13 @@ function X.ImportLogCode(code)
 	log.id = id
 	XNRTDB.logs[id] = log
 	X.Fire("XNRT_LOG")
+	-- History would count a night twice when the game's log of it is here too: say so, the player picks
+	for _, mine in pairs(XNRTDB.logs) do
+		if mine ~= log and sameNight(mine, log) then
+			return log, "raid log added: " .. X.LogTitle(log) .. ". You also have " ..
+				(log.wcl and "a log of this raid from the game" or "this raid from Warcraft Logs") .. " (" .. X.LogTitle(mine) ..
+				"): History counts both - delete one of them in the Raid tab if they are the same raid"
+		end
+	end
 	return log
 end

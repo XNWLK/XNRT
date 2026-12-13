@@ -77,7 +77,7 @@ local function importCode()
 	K.Ask("Paste a raid log code (Raid tab > Export > As a code for another XNRT)", "", true, function(code)
 		local log, note = X.ImportLogCode(code)
 		if log and not note then
-			X.Print("raid log added: " .. X.LogTitle(log) .. (log.by and (" (logged by " .. X.Short(log.by) .. ")") or ""))
+			X.Print("raid log added: " .. X.LogTitle(log) .. (log.wcl and " (from Warcraft Logs)" or log.by and (" (logged by " .. X.Short(log.by) .. ")") or ""))
 		elseif log then
 			X.Print(note)
 		else
@@ -149,7 +149,7 @@ local function openReport(view, rep)
 	view.report.title:SetText((rep.boss or "?") .. "  " .. (rep.kill == false and "|cffff7777wipe|r" or "|cff33ff33kill|r") .. "  " ..
 		grey(X.Clock(rep.dur) .. "  " .. X.Date(rep.t)) ..
 		(rep.first and ("\n|cffff7777Died first:|r " .. X.IconName(rep.first.name, p and p.c) .. " " .. grey("after " .. X.Clock(rep.first.t)))
-			or ("\n" .. grey("Nobody died. From the game's damage meter."))))
+			or ("\n" .. grey("Nobody died. From " .. ((view.log and view.log.wcl) and "Warcraft Logs." or "the game's damage meter.")))))
 	view.report:Show()
 	view.report:Draw()
 end
@@ -358,8 +358,8 @@ function UI.LogView(parent, w, h)
 			"   Stopped " .. white(log.stopped and date("%H:%M", log.stopped) or "-") ..
 			"   Duration " .. white(X.Clock(X.LogDuration(log))) ..
 			"   Bosses killed " .. white(killsOf(log)) .. "   Players " .. white(#X.Keys(log.att or {})) ..
-			((log.by and log.by ~= X.Me()) and ("   " .. grey("logged by " .. X.Short(log.by))) or "") ..
-			(log.imported and ("   " .. grey("imported")) or ""))
+			((log.by and log.by ~= X.Me() and not log.wcl) and ("   " .. grey("logged by " .. X.Short(log.by))) or "") ..
+			(log.wcl and ("   " .. grey("from Warcraft Logs")) or log.imported and ("   " .. grey("imported")) or ""))
 		self.timeline:Draw(log)
 		-- bosses
 		local bossItems = {}

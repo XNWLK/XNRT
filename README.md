@@ -22,6 +22,8 @@ Type `/xnrt` in the game.
 - **Loot** of epic and better, and who got it in the end.
 - **Attendance**: who was there, for how many minutes and boss kills. The raid time from start to stop.
 - Share a log with another player as a code, or export it for Discord or a spreadsheet.
+- Raids you did not log: [Xn's WCL Analyzer](https://xnwlk.github.io/WCL/) turns a whole Warcraft Logs report into a
+  log code (bosses, wipes, fight reports, attendance; no loot), imported the same way into History.
 
 **Loot**
 - The master looter (raid leader or assist) presses **Give out**: everyone with XNRT gets a popup with the item and
