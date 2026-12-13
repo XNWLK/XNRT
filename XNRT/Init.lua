@@ -200,6 +200,7 @@ end
 
 -- [[ item quality colours ]]
 X.QUALITY_HEX = {[0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff"}
+X.QUALITY_NAMES = {[0] = "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary"}
 function X.ItemText(entry)
 	if not entry then return "?" end
 	return "|cff" .. (X.QUALITY_HEX[entry.q or 1] or "ffffff") .. "[" .. (entry.name or ("item " .. tostring(entry.item))) .. "]|r"

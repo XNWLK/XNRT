@@ -1,0 +1,3 @@
+-- Handing out loot: Give out (popup to everyone with XNRT), answers, Assign, trade. Being rebuilt for 0.3.
+local ADDON, X = ...
+X.lootSession = X.lootSession or {}

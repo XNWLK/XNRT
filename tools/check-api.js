@@ -3,7 +3,7 @@
 // A name that is not on the lists is either guarded in the code (listed in GUARDED below, with the reason) or a mistake.
 //   node tools/check-api.js
 const fs = require('fs'), path = require('path');
-const ROOT = path.join(__dirname, '..'), REF = path.join(ROOT, 'private', 'ref'), ADDON = path.join(ROOT, 'XNRT');
+const ROOT = path.join(__dirname, '..'), REF = fs.existsSync(path.join(ROOT, 'private', 'ref')) ? path.join(ROOT, 'private', 'ref') : 'C:/Claude/XNRT/private/ref', ADDON = path.join(ROOT, 'XNRT');
 if (!fs.existsSync(path.join(REF, 'GlobalAPI.lua'))) { console.log('SKIPPED: private/ref/ is missing (the Forever API lists are not in the repository)'); process.exit(0); }
 const names = f => new Set((fs.readFileSync(path.join(REF, f), 'utf8').match(/"([^"\n]+)"/g) || []).map(s => s.slice(1, -1)));
 const api = names('GlobalAPI.lua'), framexml = names('FrameXML.lua'), frames = names('Frames.lua'), mixins = names('Mixins.lua'),

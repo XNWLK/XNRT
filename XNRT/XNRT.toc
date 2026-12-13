@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: XNRT
-## Notes: Raid leading: rosters and sorted raid groups, assignments everyone sees, raid logs with boss kills, clear times, loot and attendance, history for the whole raid. Type /xnrt
+## Notes: Raid leading: sorted raid groups, raid logs (bosses, loot, attendance, duration) with the combat log for Warcraft Logs, loot handed out with a BiS / upgrade / offspec popup, history. Type /xnrt
 ## Author: Xn
 ## Version: 0.2.0
 ## SavedVariables: XNRTDB
@@ -9,23 +9,20 @@
 Init.lua
 Serialize.lua
 Comm.lua
-Team.lua
+Store.lua
+Compat.lua
 Sync.lua
 Roster.lua
-Signups.lua
-Assign.lua
-Warlock.lua
 Log.lua
+Loot.lua
 LootRules.lua
-Reserves.lua
 Lockouts.lua
 Checks.lua
 Tools.lua
 UIKit.lua
 UI.lua
-UIRoster.lua
-UIAssign.lua
-UILog.lua
-UIReserves.lua
-UITools.lua
 UITeam.lua
+UILog.lua
+UILoot.lua
+UITools.lua
+UITest.lua

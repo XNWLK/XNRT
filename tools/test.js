@@ -6,7 +6,8 @@
 //   node tools/test.js sync       only scenes whose title contains "sync"
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..');
-const FENGARI = path.join(ROOT, '..', 'warlock-sim-addon', 'tools', 'node_modules', 'fengari');
+let FENGARI = path.join(ROOT, '..', 'warlock-sim-addon', 'tools', 'node_modules', 'fengari');
+if (!fs.existsSync(FENGARI)) FENGARI = 'C:/Claude/warlock-sim-addon/tools/node_modules/fengari'; // from a worktree
 if (!fs.existsSync(FENGARI)) { console.log('SKIPPED: fengari not found at ' + FENGARI); process.exit(0); }
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(FENGARI);
 
@@ -46,6 +47,9 @@ function HOSTUP.walk()
   for _, p in pairs(W.players) do visit(p.X, 0) visit(p.env, 0) for _, f in ipairs(p.frames) do visit(f.scripts, 0) end end
 end`, '=host');
 run(fs.readFileSync(path.join(__dirname, 'world.lua'), 'utf8'), '@world.lua');
+// additions to the stand-in world, one file per area (world-loot.lua, ...)
+for (const f of fs.readdirSync(__dirname).filter(f => /^world-.*\.lua$/.test(f)).sort())
+  run(fs.readFileSync(path.join(__dirname, f), 'utf8'), '@' + f);
 for (const f of files) { setString('__src', fs.readFileSync(path.join(ROOT, 'XNRT', f), 'utf8')); run(`W.source(${JSON.stringify(f)}, __src)`, '=src'); }
 run(`W.addonFiles({${files.map(f => JSON.stringify(f)).join(',')}})`, '=files');
 setString('FILTER', process.argv[2] || '');
