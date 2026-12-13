@@ -1,3 +1,580 @@
--- Handing out loot: Give out (popup to everyone with XNRT), answers, Assign, trade. Being rebuilt for 0.3.
+-- Handing out loot. The raid leader or an assist presses "Give out" on an item: everyone in the group with XNRT gets a
+-- popup (also players who do not log) and answers BiS / Upgrade / Offspec / Other (with a text) or closes it (= pass).
+-- Every answer goes to the whole group, so everyone sees who wants what. "Assign" gives the item to a player: the
+-- popups close, everyone who logs writes the winner into their running log, and the one who has the item opens a trade
+-- with the winner and puts it in (never accepting it for anyone). No rolls.
+-- Messages (over the group channel, X.Send):
+--   GO {u, i, n, q, l, by, test}         an item is given out (only from a raid leader / assist)
+--   AN {u, c, x}                         an answer: c = bis / upgrade / offspec / other / pass, x = the Other text
+--   AS {u, w, i, n, q, l, by, test}      assigned to player w (only from a raid leader / assist)
+--   LQ / LS {items}                      after a /reload or joining: "what is open?" - each giver answers with theirs
+-- The items given out are kept for 12 hours (X.lootSession, saved), so they survive a /reload.
 local ADDON, X = ...
-X.lootSession = X.lootSession or {}
+
+X.lootSession = X.lootSession or {} -- [u] = {u, i, n, q, l, by, t, a = {[name] = {c, x, t}}, go, w, test, trade, traded}
+local KEEP = 12 * 3600
+local MAX_TEXT = 60
+
+X.LOOT_CHOICES = {"bis", "upgrade", "offspec", "other", "pass"}
+X.CHOICE_NAMES = {bis = "BiS", upgrade = "Upgrade", offspec = "Offspec", other = "Other", pass = "Pass"}
+X.CHOICE_RANK = {bis = 1, upgrade = 2, offspec = 3, other = 4, pass = 5}
+local CHOICE_HEX = {bis = "ff8000", upgrade = "33ff33", offspec = "4fa8ff", other = "ffd100", pass = "888888"}
+function X.ChoiceText(c)
+	if not c or not X.CHOICE_NAMES[c] then return "" end
+	return "|cff" .. CHOICE_HEX[c] .. X.CHOICE_NAMES[c] .. "|r"
+end
+
+-- [[ the popup queue ]] items waiting for my answer, oldest first; UILoot.lua shows them
+local queue = {}
+X.lootPopup = queue
+local function popupAdd(u)
+	if not X.Contains(queue, u) then queue[#queue + 1] = u end
+	X.Fire("XNRT_LOOT_POPUP")
+end
+local function popupRemove(u)
+	local i = X.Contains(queue, u)
+	if i then table.remove(queue, i) X.Fire("XNRT_LOOT_POPUP") end
+end
+X.PopupRemove = popupRemove
+-- opens the popup for an item again, to change my answer
+function X.ShowLootPopup(u)
+	local it = X.lootSession[u]
+	if not it or it.w or not it.go then return false end
+	popupAdd(u)
+	return true
+end
+
+-- [[ saved between reloads ]]
+X.On("XNRT_LOADED", function()
+	local saved = XNRTDB.lootSession or {}
+	for u, it in pairs(saved) do
+		if type(it) ~= "table" or X.Now() - (it.t or 0) > KEEP then saved[u] = nil end
+	end
+	for u, it in pairs(X.lootSession) do saved[u] = saved[u] or it end
+	XNRTDB.lootSession = saved
+	X.lootSession = saved
+	-- popups I had not answered yet come back
+	local open = {}
+	for u, it in pairs(saved) do
+		if it.go and not it.w and not (it.a and it.a[X.Me()]) then open[#open + 1] = it end
+	end
+	table.sort(open, function(a, b) return (a.t or 0) < (b.t or 0) end)
+	for _, it in ipairs(open) do queue[#queue + 1] = it.u end
+	if #queue > 0 then X.After(3, function() X.Fire("XNRT_LOOT_POPUP") end) end
+end)
+
+-- [[ helpers ]]
+local seq = 0
+local function newId()
+	seq = seq + 1
+	return X.Me() .. "#" .. X.Now() .. "-" .. seq
+end
+local function changed()
+	X.Fire("XNRT_LOOT")
+end
+-- the log entry with that id: the running log first, then any log
+local function entryOf(u)
+	if not u or not XNRTDB then return nil end
+	local active = X.ActiveLog()
+	local e = X.FindLoot(active, u)
+	if e then return e, active end
+	for _, log in ipairs(X.Logs()) do
+		e = X.FindLoot(log, u)
+		if e then return e, log end
+	end
+	return nil
+end
+X.LootEntryOf = entryOf
+-- in my running log: the entry of that item (looted by the giver, not handed out yet) gets the id
+local function linkEntry(log, it)
+	if not log then return nil end
+	local e = X.FindLoot(log, it.u)
+	if e then return e end
+	local pick
+	for _, x in ipairs(log.loot or {}) do
+		if x.item and x.item == it.i and not x.u and not x.winner then
+			if x.who == it.by then pick = x break end
+			pick = pick or x
+		end
+	end
+	if pick then
+		pick.u, pick.out, pick.by = it.u, true, it.by
+		X.LootChanged(log)
+	end
+	return pick
+end
+-- copies the item's answers and winner into a log entry
+local function toEntry(e, log, it)
+	if not e then return end
+	e.out, e.by = true, it.by
+	e.answers = {}
+	for name, a in pairs(it.a or {}) do e.answers[name] = {c = a.c, x = a.x} end
+	if it.w then e.winner = it.w end
+	if it.w then e.traded = it.traded and true or nil end
+	if it.test then e.test = true end
+	X.LootChanged(log)
+end
+local function syncEntry(it)
+	local e, log = entryOf(it.u)
+	if not e then
+		log = X.ActiveLog()
+		e = linkEntry(log, it)
+	end
+	toEntry(e, log, it)
+	return e
+end
+
+-- makes a session item for a log entry or an item {item, name, q, link}
+local function itemFor(e)
+	if e.u and X.lootSession[e.u] then return X.lootSession[e.u] end
+	local u = e.u or newId()
+	e.u = u
+	local it = {u = u, i = e.item, n = e.name, q = e.q, l = e.link, by = X.Me(), t = X.Now(), a = {}, test = e.test or nil}
+	X.lootSession[u] = it
+	return it
+end
+local function wire(it, kind)
+	return {k = kind, u = it.u, i = it.i, n = it.n, q = it.q, l = it.l, by = it.by, test = it.test or nil, w = it.w}
+end
+
+-- [[ give out ]] e = a log entry (with its log) or a session item
+function X.GiveOut(e, log)
+	if not e then return false end
+	if not X.CanLead() then X.Print("only the raid leader or an assist can give out loot") return false end
+	local it = (e.u and X.lootSession[e.u]) or itemFor(e)
+	if it.w then X.Print("this item is assigned already") return false end
+	it.go = true
+	it.a = it.a or {}
+	if log then e.out, e.by = true, it.by X.LootChanged(log) end
+	X.Send(wire(it, "GO"), nil, 1)
+	if not it.a[X.Me()] then popupAdd(it.u) end
+	changed()
+	return it
+end
+
+local function validChoice(c, x)
+	if type(c) ~= "string" or not X.CHOICE_NAMES[c] then return nil end
+	if c == "other" then
+		x = type(x) == "string" and X.Trim(x:gsub("|", "/")):sub(1, MAX_TEXT) or ""
+		if x == "" then return nil end
+		return c, x
+	end
+	return c, nil
+end
+local function setAnswer(it, name, c, x, t)
+	it.a = it.a or {}
+	it.a[name] = {c = c, x = x, t = t or X.Now()}
+	syncEntry(it)
+	changed()
+end
+
+-- my answer: "bis", "upgrade", "offspec", "other" (with a text) or "pass"
+function X.Answer(u, c, x)
+	local it = X.lootSession[u]
+	if not it or it.w then return false end
+	c, x = validChoice(c, x)
+	if not c then return false end
+	setAnswer(it, X.Me(), c, x)
+	X.Send({k = "AN", u = u, c = c, x = x}, nil, 1)
+	popupRemove(u)
+	return true
+end
+
+-- [[ assign ]] the item goes to player w
+local applyWinner, wantTrade -- below
+function X.AssignLoot(e, w, log)
+	if not e or not w then return false end
+	if not X.CanLead() then X.Print("only the raid leader or an assist can assign loot") return false end
+	local it = (e.u and X.lootSession[e.u]) or itemFor(e)
+	it.a = it.a or {}
+	it.w = w
+	it.wt = X.Now()
+	it.traded = nil
+	applyWinner(it)
+	X.Send(wire(it, "AS"), nil, 1)
+	X.Print(X.ItemText({name = it.n, q = it.q}) .. " assigned to " .. X.ColorName(w, X.ClassOf(w)))
+	wantTrade(it, false)
+	changed()
+	return it
+end
+applyWinner = function(it)
+	popupRemove(it.u)
+	local e, log = entryOf(it.u)
+	if not e then
+		log = X.ActiveLog()
+		e = linkEntry(log, it)
+		-- the running log does not have it (looted out of sight): added
+		if not e and log then
+			e = X.AddLoot(log, {u = it.u, item = it.i, name = it.n, q = it.q, link = it.l, who = it.by, test = it.test or nil})
+		end
+	end
+	toEntry(e, log, it)
+end
+
+-- [[ receiving ]]
+-- the item of a message: known, or new
+local function itemFromMsg(msg, sender)
+	if type(msg.u) ~= "string" then return nil end
+	local it = X.lootSession[msg.u]
+	if not it then
+		it = {u = msg.u, a = {}, t = X.Now()}
+		X.lootSession[msg.u] = it
+	end
+	it.i = tonumber(msg.i) or it.i
+	it.n = type(msg.n) == "string" and msg.n or it.n
+	it.q = tonumber(msg.q) or it.q
+	it.l = type(msg.l) == "string" and msg.l or it.l
+	it.by = type(msg.by) == "string" and msg.by or it.by or sender
+	if msg.test then it.test = true end
+	return it
+end
+
+X.commHandlers.GO = function(msg, sender)
+	if not X.IsLeadName(sender) then return end
+	local it = itemFromMsg(msg, sender)
+	if not it or it.w then return end
+	it.go = true
+	syncEntry(it)
+	if not it.a[X.Me()] then
+		popupAdd(it.u)
+		if PlaySound then X.Try(PlaySound, 8959) end
+		if FlashClientIcon then X.Try(FlashClientIcon) end
+	end
+	changed()
+end
+
+X.commHandlers.AN = function(msg, sender)
+	if not X.InMyGroup(sender) then return end
+	local it = type(msg.u) == "string" and X.lootSession[msg.u]
+	if not it or it.w then return end
+	local c, x = validChoice(msg.c, msg.x)
+	if not c then return end
+	setAnswer(it, sender, c, x)
+end
+
+X.commHandlers.AS = function(msg, sender)
+	if not X.IsLeadName(sender) or type(msg.w) ~= "string" then return end
+	local it = itemFromMsg(msg, sender)
+	if not it then return end
+	it.go = true
+	it.w = msg.w
+	it.wt = X.Now()
+	applyWinner(it)
+	-- the one who gave it out has the item: the trade is theirs
+	if it.by == X.Me() then wantTrade(it, false) end
+	changed()
+end
+
+-- [[ after a /reload or joining the group ]] ask what is open; whoever gave items out answers
+local function askOpen()
+	if X.GroupChannel() then X.Send({k = "LQ"}, nil, 3) end
+end
+X.AskOpenLoot = askOpen
+X.commHandlers.LQ = function(msg, sender)
+	if not X.InMyGroup(sender) then return end
+	local list = {}
+	for _, it in pairs(X.lootSession) do
+		if it.by == X.Me() and it.go and X.Now() - (it.t or 0) <= KEEP then
+			local m = wire(it, "LS")
+			m.k = nil
+			m.t = it.t
+			m.a = it.a
+			list[#list + 1] = m
+		end
+	end
+	if #list > 0 then X.Send({k = "LS", items = list}, sender, 3) end
+end
+X.commHandlers.LS = function(msg, sender)
+	if not X.InMyGroup(sender) or type(msg.items) ~= "table" then return end
+	for _, m in ipairs(msg.items) do
+		if type(m) == "table" and m.by == sender then
+			local it = itemFromMsg(m, sender)
+			if it then
+				it.go = true
+				it.t = tonumber(m.t) or it.t
+				-- answers: the newer one counts
+				for name, a in pairs(type(m.a) == "table" and m.a or {}) do
+					local c, x = validChoice(type(a) == "table" and a.c, type(a) == "table" and a.x)
+					local mine = it.a[name]
+					if c and type(name) == "string" and (not mine or (tonumber(a.t) or 0) > (mine.t or 0)) then
+						it.a[name] = {c = c, x = x, t = tonumber(a.t) or X.Now()}
+					end
+				end
+				if type(m.w) == "string" then
+					it.w = m.w
+					applyWinner(it)
+				else
+					syncEntry(it)
+					if not it.a[X.Me()] then popupAdd(it.u) end
+				end
+			end
+		end
+	end
+	changed()
+end
+
+local wasInGroup = false
+-- only after logging in or a /reload (not on every loading screen)
+X.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
+	wasInGroup = IsInGroup()
+	if wasInGroup and (isLogin or isReload) then X.Debounce("lootask", 6, askOpen) end
+end)
+X.On("GROUP_ROSTER_UPDATE", function()
+	local inGroup = IsInGroup()
+	if inGroup and not wasInGroup then X.Debounce("lootask", 5, askOpen) end
+	wasInGroup = inGroup
+end)
+
+-- [[ trade ]] after Assign: open a trade with the winner and put the item in. Only when the winner is not me, the item
+-- is in my bags and the winner is close enough to trade. The trade is never accepted here.
+local trade = nil -- the open trade: {partner, placed = {u...}, used = {}, before = {[id] = count}, inTrade = {[id] = true}}
+local function bagSlotOf(id, used)
+	if not id then return nil end
+	for bag = 0, 5 do
+		for slot = 1, (X.Try(C_Container.GetContainerNumSlots, bag) or 0) do
+			local info = X.Try(C_Container.GetContainerItemInfo, bag, slot)
+			if info and X.Plain(info.itemID) == id and not X.Plain(info.isLocked) and not (used and used[bag .. ":" .. slot]) then
+				return bag, slot
+			end
+		end
+	end
+	return nil
+end
+X.LootInBags = function(id) return bagSlotOf(id) ~= nil end
+local function tradeShown()
+	return TradeFrame ~= nil and TradeFrame:IsShown() == true
+end
+-- puts every item waiting for this trade partner into the trade window
+local function placeItems()
+	if not trade or not tradeShown() then return end
+	local slots = {}
+	for s = 1, 6 do slots[s] = X.Try(GetTradePlayerItemLink, s) == nil end
+	local list = {}
+	for _, it in pairs(X.lootSession) do
+		if it.trade and not it.traded and it.w == trade.partner and not X.Contains(trade.placed, it.u) then list[#list + 1] = it end
+	end
+	table.sort(list, function(a, b) return (a.wt or 0) < (b.wt or 0) end)
+	for _, it in ipairs(list) do
+		local free
+		for s = 1, 6 do if slots[s] then free = s break end end
+		if not free then break end
+		local bag, slot = bagSlotOf(it.i, trade.used)
+		if bag then
+			trade.before[it.i] = trade.before[it.i] or X.Try(C_Item.GetItemCount, it.i) or 0
+			X.Try(ClearCursor)
+			X.Try(C_Container.PickupContainerItem, bag, slot)
+			X.Try(ClickTradeButton, free)
+			slots[free] = false
+			trade.used[bag .. ":" .. slot] = true
+			trade.placed[#trade.placed + 1] = it.u
+		end
+	end
+end
+-- quiet: no chat line when nothing can be done yet
+local function tryTrade(it, quiet)
+	local function say(text) if not quiet then X.Print(text) end return false end
+	if not it or not it.w then return say("not assigned yet") end
+	if it.w == X.Me() then it.trade = nil return false end
+	if it.traded then return say("already traded") end
+	local name = X.ItemText({name = it.n, q = it.q})
+	if not bagSlotOf(it.i) then it.trade = nil return say(name .. " is not in your bags - no trade") end
+	it.trade = true
+	if tradeShown() then
+		if trade and trade.partner == it.w then placeItems() return true end
+		return say("finish the open trade first, then press Trade")
+	end
+	local unit = X.UnitOf(it.w)
+	if not unit then return say(X.Short(it.w) .. " is not in your group - no trade") end
+	if X.Plain(X.Try(CheckInteractDistance, unit, 2)) ~= true then
+		return say(X.Short(it.w) .. " is too far away to trade " .. name .. " - press Trade in the Loot tab when you are close")
+	end
+	X.Try(InitiateTrade, unit)
+	return true
+end
+wantTrade = function(it, quiet)
+	if it.w and it.w ~= X.Me() and not it.traded and bagSlotOf(it.i) then
+		it.trade = true
+		tryTrade(it, quiet)
+	end
+end
+-- the "Trade" button
+function X.TradeLoot(u)
+	return tryTrade(X.lootSession[u], false)
+end
+-- an item I should still trade to its winner
+function X.LootTradePending(it)
+	return it ~= nil and it.trade == true and not it.traded and it.w ~= nil and it.w ~= X.Me()
+end
+
+local function markTraded(u)
+	local it = X.lootSession[u]
+	if not it or it.traded then return end
+	it.traded, it.trade = true, nil
+	local e, log = entryOf(u)
+	if e then e.traded = true X.LootChanged(log) end
+	X.Print(X.ItemText({name = it.n, q = it.q}) .. " traded to " .. X.ColorName(it.w, X.ClassOf(it.w)))
+	changed()
+end
+-- what is in my side of the trade when I accept it (changing the items takes the accept back)
+local function snapshotTrade(playerAccepted)
+	if not trade or X.Plain(playerAccepted) ~= 1 then return end
+	trade.inTrade = {}
+	for s = 1, 6 do
+		local link = X.Plain(X.Try(GetTradePlayerItemLink, s))
+		local id = link and tonumber(link:match("item:(%d+)"))
+		if id then trade.inTrade[id] = true end
+	end
+end
+local function tradeDone()
+	if not trade then return end
+	for _, u in ipairs(trade.placed) do
+		local it = X.lootSession[u]
+		if it and (not trade.inTrade or trade.inTrade[it.i]) then markTraded(u) end
+	end
+	trade.finished = true
+end
+
+X.On("TRADE_SHOW", function()
+	local partner = X.UnitFull("NPC")
+	trade = {partner = partner, placed = {}, used = {}, before = {}}
+	X.After(0.3, placeItems)
+end)
+X.On("TRADE_ACCEPT_UPDATE", snapshotTrade)
+X.On("UI_INFO_MESSAGE", function(kind, text)
+	text = X.Plain(text)
+	if trade and text and text == (ERR_TRADE_COMPLETE or "Trade complete.") then tradeDone() end
+end)
+X.On("TRADE_CLOSED", function()
+	local t = trade
+	if not t then return end
+	-- the "trade complete" message comes after this; if it cannot be read, the bags tell
+	X.After(1.5, function()
+		if not t.finished then
+			for _, u in ipairs(t.placed) do
+				local it = X.lootSession[u]
+				local before = it and t.before[it.i]
+				if before and (X.Try(C_Item.GetItemCount, it.i) or 0) < before and (not t.inTrade or t.inTrade[it.i]) then markTraded(u) end
+			end
+		end
+		if trade == t then trade = nil end
+	end)
+end)
+
+-- [[ adding an item by hand ]] text = an item link, an item id or a name; goes into the running log, else only into
+-- this session's list
+function X.AddLootByHand(text, who)
+	text = X.Trim(text or "")
+	if text == "" then return nil end
+	local id, name, q, link
+	if text:find("item:", 1, true) then
+		id, name, q = X.ItemFromLink(text)
+		link = text
+	else
+		id = tonumber(text)
+		local n, l, quality = X.Try(C_Item.GetItemInfo, id or text)
+		name, link, q = X.Plain(n), X.Plain(l), X.Plain(quality)
+		if not id and link then id = tonumber(link:match("item:(%d+)")) end
+		name = name or (not id and text) or nil
+		if not name and id then name = "item " .. id end
+	end
+	if not name then return nil end
+	who = X.Trim(who or "")
+	if who == "" then
+		who = X.Me()
+	else
+		-- a group member's name may be typed short: "ann" -> "Ann Lee" (when only one name starts like that)
+		local low, found = who:lower(), nil
+		for _, n in ipairs(X.GroupNames()) do
+			if n:lower() == low then found = n break end
+			if n:lower():sub(1, #low) == low then found = (found == nil) and n or false end
+		end
+		who = found or who
+	end
+	local entry = {item = id, name = name, q = q or 4, link = link, who = who, manual = true}
+	return X.AddLootItem(entry)
+end
+-- an item {item, name, q, link, who, manual, test} into the running log, or into the session list without one
+function X.AddLootItem(entry)
+	local log = X.ActiveLog()
+	if log then
+		X.AddLoot(log, entry)
+		changed()
+		return entry, log
+	end
+	local it = itemFor(entry)
+	it.manual, it.who = entry.manual, entry.who
+	changed()
+	return it
+end
+
+-- [[ what the Loot tab lists ]] the running log (else the newest log) and every item of this session, newest first:
+-- {{e = log entry or nil, log, it = session item or nil, u}}
+function X.LootRows()
+	local log = X.ActiveLog() or X.Logs()[1]
+	local rows, seen = {}, {}
+	for _, e in ipairs(log and log.loot or {}) do
+		rows[#rows + 1] = {e = e, log = log, it = e.u and X.lootSession[e.u] or nil, u = e.u, t = e.t or 0}
+		if e.u then seen[e.u] = true end
+	end
+	for u, it in pairs(X.lootSession) do
+		if not seen[u] then rows[#rows + 1] = {it = it, u = u, t = it.t or 0} end
+	end
+	table.sort(rows, function(a, b) if a.t ~= b.t then return a.t > b.t end return tostring(a.u) > tostring(b.u) end)
+	return rows, log
+end
+-- one view of a row: {u, id, name, q, link, who, boss, winner, answers, out, traded, test, manual}
+function X.LootView(r)
+	local e, it = r.e, r.it
+	local v = {u = r.u}
+	if e then
+		v.id, v.name, v.q, v.link, v.who, v.boss = e.item, e.name, e.q, e.link, e.who, e.boss
+		v.winner, v.answers, v.out, v.traded, v.test, v.manual = e.winner, e.answers, e.out, e.traded, e.test, e.manual
+	end
+	if it then
+		v.id, v.name, v.q, v.link = v.id or it.i, v.name or it.n, v.q or it.q, v.link or it.l
+		v.who = v.who or it.who or it.by
+		v.winner = it.w or v.winner
+		v.answers = it.a or v.answers
+		v.out = v.out or it.go
+		v.traded = v.traded or it.traded
+		v.test = v.test or it.test
+		v.manual = v.manual or it.manual
+		v.by = it.by
+	end
+	v.answers = v.answers or {}
+	return v
+end
+
+-- [[ test items ]] (the Test tab) a made-up drop of a real raid epic; never counts in the history
+X.TEST_ITEMS = {
+	{18404, "Onyxia Tooth Pendant"},
+	{17078, "Sapphiron Drape"},
+	{17067, "Ancient Cornerstone Grimoire"},
+	{17064, "Shard of the Scale"},
+}
+local fakeCount = 0
+function X.FakeDrop()
+	fakeCount = fakeCount + 1
+	local pick = X.TEST_ITEMS[(fakeCount - 1) % #X.TEST_ITEMS + 1]
+	local id, name = pick[1], pick[2]
+	-- the game's own link when it knows the item, else one built here (shows the name; the tooltip may stay empty)
+	local _, link = X.Try(C_Item.GetItemInfo, id)
+	link = X.Plain(link) or ("|cff" .. X.QUALITY_HEX[4] .. "|Hitem:" .. id .. "::::::::60:::::|h[" .. name .. "]|h|r")
+	if C_Item.RequestLoadItemDataByID then X.Try(C_Item.RequestLoadItemDataByID, id) end
+	return X.AddLootItem({item = id, name = name, q = 4, link = link, who = X.Me(), test = true, manual = true})
+end
+function X.ClearTestLoot()
+	local n = 0
+	for _, log in pairs(XNRTDB.logs) do
+		local loot = log.loot or {}
+		for i = #loot, 1, -1 do
+			if loot[i].test then table.remove(loot, i) n = n + 1 end
+		end
+	end
+	for u, it in pairs(X.lootSession) do
+		if it.test then X.lootSession[u] = nil n = n + 1 popupRemove(u) end
+	end
+	X.LootChanged()
+	changed()
+	return n
+end
