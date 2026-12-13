@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## v0.3.2
 
 - Account sync (Windows, for players with several WoW accounts on one PC): `Sync accounts.cmd` joins the raid logs,
   team names and lockouts of all accounts after the game is closed (backups first). A deleted log stays deleted.
