@@ -139,7 +139,14 @@ function X.AssignLog(team, log)
 	changed()
 	return true
 end
+-- a deleted log leaves a small note (XNRTDB.deletedLogs[id] = {t, started, by, wcl}): the account sync
+-- (tools/sync-accounts.js) removes the same log on your other accounts with it instead of bringing it back
 function X.DeleteLog(id)
+	local gone = X.GetLog(id)
+	if gone then
+		XNRTDB.deletedLogs = XNRTDB.deletedLogs or {}
+		XNRTDB.deletedLogs[id] = {t = X.Now(), started = gone.started, by = gone.by, wcl = gone.wcl}
+	end
 	if XNRTDB.active == id then
 		local log = X.GetLog(id)
 		if log then combatLogOff(log) end
