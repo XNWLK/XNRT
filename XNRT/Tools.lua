@@ -1,4 +1,6 @@
--- Mouseover marking, pull and break timers, export / import text.
+-- Mouseover marking, pull and break timers, export text (Discord / spreadsheets) and raid log codes.
+-- Raid logs are kept on each player's own computer; a log code is how one is shared: export it as a line of text,
+-- someone else imports it into their own logs.
 local ADDON, X = ...
 
 -- [[ mouseover marking ]] hold the key binding (or the chosen modifier) and move the mouse over enemies: each gets the
@@ -24,7 +26,8 @@ function X.ResetMarks()
 end
 X.On("UPDATE_MOUSEOVER_UNIT", function()
 	if not (markHeld or modifierHeld()) then return end
-	if not IsInGroup() or (IsInRaid() and not X.HasRaidPower()) then return end
+	-- in a raid only the raid leader and assists may mark; in a party everyone
+	if not IsInGroup() or (IsInRaid() and not X.CanLead()) then return end
 	if not UnitExists("mouseover") or UnitIsDeadOrGhost("mouseover") or not UnitCanAttack("player", "mouseover") then return end
 	if GetTime() - lastMarkAt > 8 then X.ResetMarks() end
 	local guid = X.Plain(UnitGUID("mouseover"))
@@ -40,24 +43,23 @@ X.On("UPDATE_MOUSEOVER_UNIT", function()
 end)
 X.On("PLAYER_REGEN_ENABLED", X.ResetMarks)
 
--- [[ timers ]]
+-- [[ timers ]] pull: the game's countdown; break: a bar on everyone's screen who has XNRT
 function X.Pull(seconds)
 	seconds = tonumber(seconds) or 10
-	if not X.HasRaidPower() and IsInRaid() then X.Print("you need to be raid leader or assistant for a pull timer") return end
+	if IsInRaid() and not X.CanLead() then X.Print("you need to be raid leader or assistant for a pull timer") return end
 	C_PartyInfo.DoCountdown(seconds)
 end
 X.breakEnds = nil
 function X.Break(minutes)
 	minutes = tonumber(minutes) or 5
-	local team = X.Team()
-	if not X.HasRaidPower() and not (team and X.IsLead(team)) then X.Print("only the raid leader, assistants or officers start a break") return end
+	if IsInGroup() and not X.CanLead() then X.Print("only the raid leader or assistants start a break") return end
 	X.breakEnds = minutes > 0 and (GetTime() + minutes * 60) or nil
-	X.Send({k = "BR", s = minutes * 60}, nil, 1)
+	if IsInGroup() then X.Send({k = "BR", s = minutes * 60}, nil, 1) end
 	X.Fire("XNRT_BREAK")
 end
 X.commHandlers.BR = function(msg, sender)
 	if not X.InMyGroup(sender) or type(msg.s) ~= "number" then return end
-	if not (UnitIsGroupLeader(X.Short(sender)) or UnitIsGroupAssistant(X.Short(sender)) or X.Role(X.Team(), sender) ~= "raider") then return end
+	if not X.IsLeadName(sender) then return end
 	X.breakEnds = msg.s > 0 and (GetTime() + math.min(msg.s, 3600)) or nil
 	X.Fire("XNRT_BREAK")
 	if msg.s > 0 then X.Print(X.Short(sender) .. " started a " .. X.Clock(msg.s) .. " break") end
@@ -70,82 +72,134 @@ local function pad(s, n)
 	return s .. string.rep(" ", n - #s)
 end
 local function strip(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+-- a spreadsheet cell: quoted when it holds a comma or a quote
+local function cell(s)
+	s = strip(s)
+	if s:find('[,"]') then return '"' .. s:gsub('"', '""') .. '"' end
+	return s
+end
+local ANSWERS = {bis = "BiS", upgrade = "Upgrade", offspec = "Offspec", other = "Other", pass = "Pass"}
+-- what the player who has the item answered for it ("BiS", "Other: pvp"), or ""
+local function answerOf(e)
+	local owner = X.LootOwner(e)
+	local a = owner and type(e.answers) == "table" and e.answers[owner]
+	if type(a) ~= "table" then return "" end
+	local word = ANSWERS[a.c] or ""
+	if a.c == "other" and a.x and a.x ~= "" then word = word .. ": " .. a.x end
+	return word
+end
+local function killsOf(log)
+	local n = 0
+	for _, b in ipairs(log.bosses or {}) do if b.killed then n = n + 1 end end
+	return n
+end
+local function playersOf(log)
+	local names = X.Keys(log.att or {})
+	table.sort(names, function(a, b)
+		local ma, mb = log.att[a].m or 0, log.att[b].m or 0
+		if ma ~= mb then return ma > mb end
+		return a < b
+	end)
+	return names
+end
 
+-- one raid log: a summary for Discord, or with format "csv" one line per boss, item and player
 function X.ExportLog(log, format)
+	if not log then return "" end
 	local lines = {}
-	local function clear() if log.cleared and log.firstPull then return X.Clock(log.lastKill - log.firstPull) end return "-" end
-	local kills = 0
-	for _, b in ipairs(log.bosses or {}) do if b.killed then kills = kills + 1 end end
+	local title = X.LogTitle(log)
 	if format == "csv" then
-		lines[#lines + 1] = "type,date,raid,player,item,boss,how"
-		for _, l in ipairs(log.loot or {}) do
-			lines[#lines + 1] = table.concat({"loot", X.Date(l.t), log.raid, X.Short(l.who), '"' .. (l.name or "") .. '"', l.boss or "", l.how or ""}, ",")
+		lines[#lines + 1] = "type,date,raid,team,name,detail,boss,player,answer"
+		local day = date("%Y-%m-%d", log.started or 0)
+		local function row(...) local t = {...} for i = 1, 9 do t[i] = cell(t[i] or "") end lines[#lines + 1] = table.concat(t, ",") end
+		row("log", day, log.zone or "", log.team or "", X.Clock(X.LogDuration(log)), "started " .. date("%H:%M", log.started or 0) ..
+			(log.stopped and (" stopped " .. date("%H:%M", log.stopped)) or " running"), "", log.by or "", "")
+		for _, b in ipairs(log.bosses or {}) do
+			row("boss", day, log.zone or "", log.team or "", b.name, (b.pulls or 0) .. " pulls " .. (b.wipes or 0) .. " wipes" ..
+				(b.killed and (" killed " .. date("%H:%M", b.killed) .. " in " .. X.Clock(b.dur)) or " not killed"), b.name, "", "")
 		end
-		for name, a in pairs(log.att or {}) do
-			lines[#lines + 1] = table.concat({"attendance", X.Date(log.started), log.raid, X.Short(name), "", tostring(a.k or 0) .. "/" .. tostring(log.kills or 0) .. " kills", ""}, ",")
+		for _, e in ipairs(log.loot or {}) do
+			if not e.test then row("loot", date("%Y-%m-%d %H:%M", e.t or 0), log.zone or "", log.team or "", e.name or ("item " .. tostring(e.item)), "", e.boss or "", X.Short(X.LootOwner(e)), answerOf(e)) end
 		end
-		for _, n in ipairs(log.bench or {}) do lines[#lines + 1] = table.concat({"bench", X.Date(log.started), log.raid, X.Short(n), "", "", ""}, ",") end
+		for _, n in ipairs(playersOf(log)) do
+			local a = log.att[n]
+			row("attendance", day, log.zone or "", log.team or "", X.Short(n), (a.m or 0) .. " min, " .. (a.k or 0) .. "/" .. (log.kills or 0) .. " kills", "", X.Short(n), "")
+		end
 		return table.concat(lines, "\n")
 	end
-	lines[#lines + 1] = "**" .. log.raid .. "** - " .. X.Date(log.started)
-	lines[#lines + 1] = "Bosses: " .. kills .. (log.total and ("/" .. log.total) or "") .. " | Clear time: " .. clear() ..
-		(log.firstPull and (" | First pull: " .. date("%H:%M", log.firstPull)) or "")
+	lines[#lines + 1] = "**" .. title .. "**" .. (log.team and (" - " .. log.team) or "")
+	lines[#lines + 1] = "Started " .. date("%H:%M", log.started or 0) .. (log.stopped and (", stopped " .. date("%H:%M", log.stopped)) or ", still running") ..
+		" | Duration: " .. X.Clock(X.LogDuration(log)) .. " | Bosses killed: " .. killsOf(log)
 	lines[#lines + 1] = "```"
 	for _, b in ipairs(log.bosses or {}) do
 		lines[#lines + 1] = pad(b.name, 26) .. pad(b.killed and ("killed " .. date("%H:%M", b.killed)) or "not killed", 16) ..
-			pad(b.dur and X.Clock(b.dur) or "", 8) .. ((b.wipes or 0) > 0 and (b.wipes .. " wipes") or "")
+			pad(b.dur and X.Clock(b.dur) or "", 9) .. (b.pulls or 0) .. " pulls" .. ((b.wipes or 0) > 0 and (", " .. b.wipes .. " wipes") or "")
 	end
 	lines[#lines + 1] = ""
 	lines[#lines + 1] = "Loot:"
-	for _, l in ipairs(log.loot or {}) do
-		lines[#lines + 1] = pad(X.Short(l.who), 14) .. pad(l.name, 34) .. (l.boss or "")
+	local any = false
+	for _, e in ipairs(log.loot or {}) do
+		if not e.test then
+			any = true
+			local ans = answerOf(e)
+			lines[#lines + 1] = pad(X.Short(X.LootOwner(e)), 18) .. pad(e.name or ("item " .. tostring(e.item)), 34) .. pad(e.boss or "", 22) .. ans
+		end
 	end
+	if not any then lines[#lines + 1] = "(none)" end
 	lines[#lines + 1] = ""
-	local names = X.Keys(log.att or {})
-	local short = {}
-	for _, n in ipairs(names) do short[#short + 1] = X.Short(n) end
-	lines[#lines + 1] = "Attendance (" .. #names .. "): " .. table.concat(short, ", ")
-	if log.bench and #log.bench > 0 then
-		local b = {}
-		for _, n in ipairs(log.bench) do b[#b + 1] = X.Short(n) end
-		lines[#lines + 1] = "Bench: " .. table.concat(b, ", ")
+	local names = playersOf(log)
+	lines[#lines + 1] = "Attendance (" .. #names .. " players, minutes present, boss kills there for):"
+	for _, n in ipairs(names) do
+		local a = log.att[n]
+		lines[#lines + 1] = pad(X.Short(n), 18) .. pad((a.m or 0) .. " min", 9) .. (a.k or 0) .. "/" .. (log.kills or 0) .. " kills"
 	end
 	lines[#lines + 1] = "```"
 	return strip(table.concat(lines, "\n"))
 end
 
--- attendance of everyone over the last n raids (by main)
-function X.ExportAttendance(team, n, format)
+-- attendance of everyone in the logs of a team (nil = every log)
+function X.ExportAttendance(team, format)
 	local lines = {}
-	if format == "csv" then lines[1] = "player,raids attended,raids,percent,boss kills present,boss kills" end
-	for _, main in ipairs(X.HistoryPlayers(team)) do
-		local attended, raids, present, kills = X.Attendance(team, main, n)
+	if format == "csv" then lines[1] = "player,raids attended,raids,percent,minutes,boss kills present,boss kills" end
+	for _, name in ipairs(X.HistoryPlayers(team)) do
+		local attended, raids, present, kills, minutes = X.Attendance(team, name)
 		local pct = raids > 0 and math.floor(attended / raids * 100 + 0.5) or 0
 		if format == "csv" then
-			lines[#lines + 1] = table.concat({X.Short(main), attended, raids, pct, present, kills}, ",")
+			lines[#lines + 1] = table.concat({cell(X.Short(name)), attended, raids, pct, minutes, present, kills}, ",")
 		else
-			lines[#lines + 1] = pad(X.Short(main), 14) .. pad(attended .. "/" .. raids, 8) .. pad(pct .. "%", 6) .. present .. "/" .. kills .. " kills"
+			lines[#lines + 1] = pad(X.Short(name), 18) .. pad(attended .. "/" .. raids, 7) .. pad(pct .. "%", 6) .. pad(minutes .. " min", 10) .. present .. "/" .. kills .. " kills"
 		end
 	end
-	if format ~= "csv" then table.insert(lines, 1, "```") lines[#lines + 1] = "```" end
-	return table.concat(lines, "\n")
+	if format ~= "csv" then
+		table.insert(lines, 1, "```")
+		table.insert(lines, 1, "**Attendance" .. (team and (" - " .. team) or "") .. "** (raids, minutes, boss kills there for)")
+		lines[#lines + 1] = "```"
+	end
+	return strip(table.concat(lines, "\n"))
 end
+-- every item of the logs of a team (nil = every log), with who has it and what they answered
 function X.ExportLoot(team, format)
-	local lines = {format == "csv" and "date,raid,player,item,boss" or "```"}
-	for _, e in ipairs(X.Logs(team)) do
-		for _, l in ipairs(e.log.loot or {}) do
-			if format == "csv" then
-				lines[#lines + 1] = table.concat({X.Date(l.t), e.log.raid, X.Short(l.who), '"' .. (l.name or "") .. '"', l.boss or ""}, ",")
-			else
-				lines[#lines + 1] = pad(date("%m-%d", l.t), 7) .. pad(X.Short(l.who), 14) .. pad(l.name, 34) .. (l.boss or "")
+	local lines = {}
+	if format == "csv" then lines[1] = "date,raid,team,player,item,boss,answer"
+	else lines[1] = "**Loot" .. (team and (" - " .. team) or "") .. "**" lines[2] = "```" end
+	for _, log in ipairs(X.Logs(team)) do
+		for _, e in ipairs(log.loot or {}) do
+			if not e.test then
+				local owner = X.Short(X.LootOwner(e))
+				if format == "csv" then
+					lines[#lines + 1] = table.concat({date("%Y-%m-%d", e.t or 0), cell(log.zone or ""), cell(log.team or ""), cell(owner), cell(e.name or ""), cell(e.boss or ""), cell(answerOf(e))}, ",")
+				else
+					lines[#lines + 1] = pad(date("%m-%d", e.t or 0), 7) .. pad(owner, 18) .. pad(e.name or "", 34) .. pad(e.boss or "", 22) .. answerOf(e)
+				end
 			end
 		end
 	end
 	if format ~= "csv" then lines[#lines + 1] = "```" end
-	return table.concat(lines, "\n")
+	return strip(table.concat(lines, "\n"))
 end
--- [[ raid log codes ]] a whole raid log (with its fight reports) as one line of text, to bring a raid you were not in
--- into your history: "XNRTLOG1:<check>:<base64>". The log only goes in if a leader or officer of your team recorded it.
+
+-- [[ raid log codes ]] a whole raid log (with its fight reports) as one line of text: "XNRTLOG1:<check>:<base64>".
+-- Whoever imports it gets it among their own logs (never as the running log); the same log twice is kept once.
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local B64V = {}
 for i = 1, 64 do B64V[B64:sub(i, i)] = i - 1 end
@@ -161,6 +215,7 @@ local function b64encode(s)
 end
 local function b64decode(s)
 	s = s:gsub("[^%w%+/=]", "")
+	if #s % 4 ~= 0 then return nil end
 	local out = {}
 	for i = 1, #s - 3, 4 do
 		local q = {s:byte(i, i + 3)}
@@ -179,63 +234,82 @@ local function check(s)
 	for i = 1, #s do sum = (sum * 31 + s:byte(i)) % 16777213 end
 	return sum
 end
-function X.ExportLogCode(team, key)
-	local doc = team and team.docs[key]
-	if not doc or type(doc.data) ~= "table" then return nil end
-	local reps = {}
-	for _, b in ipairs(doc.data.bosses or {}) do
-		for _, rk in ipairs(b.reps or {}) do if team.docs[rk] then reps[rk] = team.docs[rk] end end
-	end
-	local body = X.Ser({tm = team.id, key = key, doc = doc, reps = reps})
+function X.ExportLogCode(log)
+	if type(log) ~= "table" or not log.started then return nil end
+	local copy = X.Copy(log)
+	copy.combatLog = nil
+	local body = X.Ser({v = 3, log = copy})
 	return "XNRTLOG1:" .. check(body) .. ":" .. b64encode(body)
 end
--- returns the log's data, or nil and what went wrong
-function X.ImportLogCode(team, code)
+
+-- the last moment something happened in a log (for a log that was still running when it was shared)
+local function lastActivity(log)
+	local t = log.started
+	local function see(x) if type(x) == "number" and x > t then t = x end end
+	for _, a in pairs(log.att) do see(a.l) end
+	for _, e in ipairs(log.loot) do see(e.t) end
+	for _, b in ipairs(log.bosses) do
+		see(b.killed)
+		for _, tr in ipairs(type(b.tries) == "table" and b.tries or {}) do see(tr.e) end
+	end
+	return t
+end
+-- keeps only what the Raid tab can show safely: lists of tables
+local function cleanList(t, keyed)
+	local out = {}
+	if type(t) ~= "table" then return out end
+	if keyed then
+		for k, v in pairs(t) do if type(k) == "string" and type(v) == "table" then out[k] = v end end
+	else
+		for _, v in ipairs(t) do if type(v) == "table" then out[#out + 1] = v end end
+	end
+	return out
+end
+local function sameLog(a, b)
+	return a.started == b.started and (a.by or "") == (b.by or "")
+end
+
+-- returns the log as it is now in my logs, and a problem or a note (nil when it went in as new)
+function X.ImportLogCode(code)
 	local sum, data = X.Trim(code or ""):match("^XNRTLOG1:(%d+):(.+)$")
 	if not sum then return nil, "that is not an XNRT raid log code" end
 	local body = b64decode(data)
 	if not body or check(body) ~= tonumber(sum) then return nil, "the code is damaged or cut off - copy all of it" end
 	local t = X.Deser(body)
-	if type(t) ~= "table" or type(t.key) ~= "string" or t.key:sub(1, 4) ~= "log:" or type(t.doc) ~= "table" or type(t.doc.data) ~= "table" then
+	if type(t) == "table" and t.doc and not t.log then return nil, "this code was made by an older XNRT (0.2) and cannot be read any more" end
+	local log = type(t) == "table" and t.log
+	if type(log) ~= "table" or type(log.started) ~= "number" or (log.stopped ~= nil and type(log.stopped) ~= "number") then
 		return nil, "the code does not hold a raid log"
 	end
-	team = X.GetTeam(t.tm) or team
-	if not team or team.id ~= t.tm then return nil, "this raid log belongs to a raid team you are not in" end
-	if not X.CanEdit(team, t.key, t.doc.by) then return nil, "it was recorded by someone who is not a leader or officer of your team" end
-	local old = team.docs[t.key]
-	if old and (old.rev or 0) >= (t.doc.rev or 0) then return t.doc.data, "you have this raid log already" end
-	team.docs[t.key] = {rev = t.doc.rev or 1, by = t.doc.by, t = t.doc.t, data = t.doc.data}
-	X.Fire("XNRT_DOC", team.id, t.key)
-	if X.ShareDoc then X.ShareDoc(team, t.key) end
-	for rk, rd in pairs(type(t.reps) == "table" and t.reps or {}) do
-		if type(rk) == "string" and rk:sub(1, 4) == "rep:" and type(rd) == "table" and not team.docs[rk] and X.CanEdit(team, rk, rd.by) then
-			team.docs[rk] = {rev = rd.rev or 1, by = rd.by, t = rd.t, data = rd.data}
-			X.Fire("XNRT_DOC", team.id, rk)
+	log.bosses = cleanList(log.bosses)
+	log.reps = cleanList(log.reps)
+	log.loot = cleanList(log.loot)
+	log.att = cleanList(log.att, true)
+	if type(log.prep) ~= "table" then log.prep = nil end
+	if type(log.team) ~= "string" or X.Trim(log.team) == "" then log.team = nil end
+	if type(log.zone) ~= "string" then log.zone = nil end
+	if type(log.by) ~= "string" then log.by = nil end
+	log.kills = tonumber(log.kills) or 0
+	log.combatLog = nil
+	-- a log still running when it was shared ends at its last event here: it never runs on this computer
+	if not log.stopped then log.stopped = lastActivity(log) log.wasRunning = true end
+	log.imported = X.Now()
+	-- the same log again: kept once (a newer copy of a log that was still running replaces the older one)
+	for id, mine in pairs(XNRTDB.logs) do
+		if sameLog(mine, log) then
+			if mine.imported and mine.wasRunning and log.stopped > (mine.stopped or 0) then
+				log.id = id
+				XNRTDB.logs[id] = log
+				X.Fire("XNRT_LOG")
+				return log, "updated: this code has more of that raid than the copy you had"
+			end
+			return mine, "you have this raid log already"
 		end
 	end
+	local id = type(log.id) == "string" and log.id ~= "" and log.id or date("%Y%m%d-%H%M%S", log.started)
+	while XNRTDB.logs[id] do id = id .. "i" end
+	log.id = id
+	XNRTDB.logs[id] = log
 	X.Fire("XNRT_LOG")
-	return t.doc.data
-end
-
--- import members from a pasted list: "Name, Class, Main, Note" per line (tabs or commas)
-function X.ImportMembers(team, text)
-	if not team or not X.CanEdit(team, "members") then return 0 end
-	local count = 0
-	X.EditDoc(team, "members", function(d)
-		for line in (text or ""):gmatch("[^\r\n]+") do
-			local cells = {}
-			for cell in (line .. ","):gmatch("([^,\t]*)[,\t]") do cells[#cells + 1] = X.Trim(cell) end
-			local name = cells[1]
-			if name and name ~= "" and name:lower() ~= "name" then
-				name = X.Full(name)
-				d[name] = d[name] or {}
-				local class = X.ClassFromWord(cells[2])
-				if class then d[name].class = class end
-				if cells[3] and cells[3] ~= "" then d[name].main = X.Full(cells[3]) end
-				if cells[4] and cells[4] ~= "" then d[name].note = cells[4] end
-				count = count + 1
-			end
-		end
-	end)
-	return count
+	return log
 end
