@@ -1,4 +1,343 @@
--- The Loot tab and the loot popup. Being rebuilt for 0.3.
+-- The Loot tab and the loot popup.
+-- Loot tab: the loot of the running log (else the newest log) and every item given out in this session; pick one to
+-- see who answered what. Raid leader / assist: "Give out" (popup to everyone with XNRT), "Assign" (pick a player),
+-- "Trade" (try the trade with the winner again). Everyone: "My answer" opens the popup again to change the answer.
+-- The popup is its own window: one row per item given out, BiS / Upgrade / Offspec / Other (needs a text); closing a
+-- row (X) or "Pass all" counts as pass.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
-UI.AddTab("loot", "Loot", function(p) K.Label(p, "Loot - coming in 0.3"):SetPoint("TOPLEFT", 10, -10) end, function() end)
+local S = {} -- the tab's state: panel parts, selection (selE = log entry, selU = item id)
+
+-- [[ shared bits ]]
+local function itemString(link)
+	if type(link) ~= "string" then return nil end
+	return link:match("|H(item:[^|]+)|h") or (link:find("^item:") and link) or nil
+end
+-- the game's tooltip of an item link on mouse-over; getLink(frame) gives the link
+local function itemTip(frame, getLink)
+	frame:SetScript("OnEnter", function(self)
+		local link = itemString(getLink(self))
+		if not link then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if GameTooltip.SetHyperlink then X.Try(GameTooltip.SetHyperlink, GameTooltip, link) end
+		GameTooltip:Show()
+	end)
+	frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+local function iconOf(id)
+	local icon = id and C_Item.GetItemIconByID and X.Plain(X.Try(C_Item.GetItemIconByID, id))
+	return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+local function nameOf(v)
+	return X.ItemText({name = v.name or (v.id and ("item " .. v.id)) or "?", q = v.q}) .. (v.test and " |cff999999(test)|r" or "")
+end
+local function who(name)
+	if not name then return "" end
+	return X.ColorName(name, X.ClassOf(name))
+end
+-- answers of an item, best first: {{name, c, x}}
+local function sortedAnswers(answers)
+	local out = {}
+	for name, a in pairs(answers or {}) do out[#out + 1] = {name = name, c = a.c, x = a.x} end
+	table.sort(out, function(a, b)
+		local ra, rb = X.CHOICE_RANK[a.c] or 9, X.CHOICE_RANK[b.c] or 9
+		if ra ~= rb then return ra < rb end
+		return a.name < b.name
+	end)
+	return out
+end
+local function statusOf(v)
+	if v.winner then return "|cff33ff33->|r " .. who(v.winner) .. (v.traded and " |cff999999traded|r" or "") end
+	if v.out then
+		local n = 0
+		for _ in pairs(v.answers or {}) do n = n + 1 end
+		return "|cffffd100given out|r " .. n
+	end
+	return ""
+end
+
+-- [[ the Loot tab ]]
+local function selected()
+	for _, r in ipairs(S.rows or {}) do
+		if (S.selE and r.e == S.selE) or (S.selU and r.u == S.selU) then return r end
+	end
+	return nil
+end
+local function pick(r)
+	S.selE, S.selU = r and r.e, r and (r.u or (r.it and r.it.u))
+	UI.Refresh(true)
+end
+
+-- the players to pick from for Assign: those who answered first (with their answer), then the rest of the group
+local function assignMenu(anchor, r, v)
+	local items = {}
+	local answered = sortedAnswers(v.answers)
+	local done = {}
+	if #answered > 0 then items[#items + 1] = {text = "Answered", isTitle = true} end
+	for _, a in ipairs(answered) do
+		done[a.name] = true
+		items[#items + 1] = {text = who(a.name) .. "  " .. X.ChoiceText(a.c) .. (a.x and ("  " .. a.x) or ""),
+			func = function() X.AssignLoot(r.e or r.it, a.name, r.log) end}
+	end
+	local rest = {}
+	for _, n in ipairs(X.GroupNames()) do if not done[n] then rest[#rest + 1] = n end end
+	if #rest == 0 and not done[X.Me()] then rest[1] = X.Me() end
+	table.sort(rest)
+	if #rest > 0 then items[#items + 1] = {text = "In the group", isTitle = true} end
+	for _, n in ipairs(rest) do
+		items[#items + 1] = {text = who(n), func = function() X.AssignLoot(r.e or r.it, n, r.log) end}
+	end
+	K.Menu(anchor, items)
+end
+
+local function build(p)
+	S.panel = p
+	S.title = K.Label(p, "", "GameFontNormal")
+	S.title:SetPoint("TOPLEFT", 4, -4)
+	S.title:SetWidth(410)
+	local add = K.Button(p, "Add item", 100, 22, function()
+		K.Ask2("Add an item by hand", {"Item", "", "Shift-click an item into the first box, or type its name or item id."},
+			{"Looted by", X.Me()}, function(text, looter)
+				if not X.AddLootByHand(text, looter) then X.Print("no item added: type or shift-click an item") end
+			end, "Add")
+	end)
+	add:SetPoint("TOPLEFT", 420, -2)
+	K.Tooltip(add, "Add item", "An item that was not picked up by the log: shift-click it into the box or type it.")
+
+	S.list = K.List(p, 520, 470, 20, function(row, r)
+		local v = X.LootView(r)
+		row:SetCols(X.ItemIcon(v.id, 16) .. " " .. nameOf(v), v.boss or "", who(v.who), statusOf(v))
+		row:SetSelected((S.selE and r.e == S.selE) or (S.selU ~= nil and r.u == S.selU))
+		row:SetScript("OnClick", function() pick(r) end)
+		itemTip(row, function() return v.link end)
+	end, {{"Item", 230}, {"Boss", 100}, {"Looted by", 96}, {"Status", 90}})
+	S.list:SetPoint("TOPLEFT", 0, -46)
+
+	-- the picked item
+	local d = K.Panel(p, 350, 490)
+	d:SetPoint("TOPLEFT", 530, -26)
+	S.detail = d
+	S.icon = CreateFrame("Button", nil, d)
+	S.icon:SetSize(36, 36)
+	S.icon:SetPoint("TOPLEFT", 8, -8)
+	S.iconTex = S.icon:CreateTexture(nil, "ARTWORK")
+	S.iconTex:SetAllPoints()
+	itemTip(S.icon, function() local r = selected() return r and X.LootView(r).link end)
+	S.name = K.Label(d, "", "GameFontNormal")
+	S.name:SetPoint("TOPLEFT", 52, -10)
+	S.name:SetWidth(290)
+	S.sub = K.Label(d, "", "GameFontDisableSmall")
+	S.sub:SetPoint("TOPLEFT", 52, -28)
+	S.sub:SetWidth(290)
+
+	S.give = K.Button(d, "Give out", 80, 22, function()
+		local r = selected()
+		if r then X.GiveOut(r.e or r.it, r.log) end
+	end)
+	S.give:SetPoint("TOPLEFT", 8, -52)
+	K.Tooltip(S.give, "Give out", "Sends a popup with this item to everyone in the group who has XNRT. Raid leader or assist only.")
+	S.assign = K.Button(d, "Assign", 70, 22, function(self)
+		local r = selected()
+		if r then assignMenu(self, r, X.LootView(r)) end
+	end)
+	S.assign:SetPoint("LEFT", S.give, "RIGHT", 4, 0)
+	K.Tooltip(S.assign, "Assign", "Gives the item to a player: the popups close and the winner goes into the raid log. Then a trade opens if the item is in your bags and the player is close. Raid leader or assist only.")
+	S.trade = K.Button(d, "Trade", 64, 22, function()
+		local r = selected()
+		if r and r.u then X.TradeLoot(r.u) end
+	end)
+	S.trade:SetPoint("LEFT", S.assign, "RIGHT", 4, 0)
+	K.Tooltip(S.trade, "Trade", "Opens a trade with the winner and puts the item in (you accept it yourself).")
+	S.mine = K.Button(d, "My answer", 90, 22, function()
+		local r = selected()
+		if r and r.u then X.ShowLootPopup(r.u) end
+	end)
+	S.mine:SetPoint("LEFT", S.trade, "RIGHT", 4, 0)
+	K.Tooltip(S.mine, "My answer", "Opens the popup again to change your answer (until the item is assigned).")
+	S.state = K.Label(d, "", "GameFontHighlightSmall")
+	S.state:SetPoint("TOPLEFT", 8, -82)
+	S.state:SetWidth(334)
+
+	S.answers = K.List(d, 334, 300, 18, function(row, a)
+		row:SetCols(who(a.name), X.ChoiceText(a.c), a.x or "")
+	end, {{"Player", 130}, {"Answer", 70}, {"Note", 130}})
+	S.answers:SetPoint("TOPLEFT", 8, -118)
+	S.waiting = K.Label(d, "", "GameFontDisableSmall")
+	S.waiting:SetPoint("TOPLEFT", 8, -424)
+	S.waiting:SetWidth(334)
+	S.help = K.Label(d, "Give out: a popup to everyone with XNRT. Their answers show here for everyone. Assign: the item goes to the player you pick.", "GameFontDisableSmall")
+	S.help:SetPoint("BOTTOMLEFT", 8, 8)
+	S.help:SetWidth(334)
+end
+
+local function refresh(p)
+	local rows, log = X.LootRows()
+	S.rows = rows
+	if X.ActiveLog() then
+		S.title:SetText("Loot of the running log: " .. X.LogTitle(log))
+	elseif log then
+		S.title:SetText("Loot of the last log: " .. X.LogTitle(log) .. "  |cff999999(no log running)|r")
+	else
+		S.title:SetText("Loot given out in this session  |cff999999(no raid log)|r")
+	end
+	S.list:SetItems(rows, "No loot yet. Epic items you loot while a log runs show here; \"Add item\" adds one by hand.")
+	local r = selected()
+	local lead = X.CanLead()
+	if not r then
+		S.iconTex:SetTexture(nil)
+		S.name:SetText("|cff999999Pick an item on the left.|r")
+		S.sub:SetText("")
+		S.state:SetText("")
+		S.answers:SetItems({})
+		S.waiting:SetText("")
+		for _, b in ipairs({S.give, S.assign, S.trade, S.mine}) do b:SetEnabled(false) end
+		return
+	end
+	local v = X.LootView(r)
+	S.iconTex:SetTexture(iconOf(v.id))
+	S.name:SetText(nameOf(v))
+	S.sub:SetText("looted by " .. who(v.who) .. (v.boss and ("  -  " .. v.boss) or "") .. (v.by and ("  -  given out by " .. who(v.by)) or ""))
+	local it = v.u and X.lootSession[v.u]
+	S.give:SetEnabled(lead and not v.winner)
+	S.assign:SetEnabled(lead)
+	S.trade:SetEnabled(it ~= nil and it.w ~= nil and it.w ~= X.Me() and not it.traded and X.LootInBags(it.i))
+	S.mine:SetEnabled(it ~= nil and it.go == true and not it.w)
+	local state
+	if v.winner then state = "Assigned to " .. who(v.winner) .. (v.traded and "  |cff999999(traded)|r" or (X.LootTradePending(it) and "  |cffffd100(trade waiting)|r" or ""))
+	elseif v.out then state = "Given out - waiting for answers."
+	elseif lead then state = "Not given out yet."
+	else state = "Not given out yet. The raid leader or an assist gives items out." end
+	S.state:SetText(state)
+	local answers = sortedAnswers(v.answers)
+	S.answers:SetItems(answers, v.out and "No answers yet." or "")
+	-- who has XNRT and has not answered yet
+	if v.out and not v.winner then
+		local wait = {}
+		for _, n in ipairs(X.GroupNames()) do
+			if not (v.answers or {})[n] and (n == X.Me() or (X.peers and X.peers[n])) then wait[#wait + 1] = who(n) end
+		end
+		S.waiting:SetText(#wait > 0 and ("No answer yet: " .. table.concat(wait, ", ")) or "Everyone with XNRT has answered.")
+	else
+		S.waiting:SetText("")
+	end
+end
+
+UI.AddTab("loot", "Loot", build, refresh)
+-- item names and icons arrive later than the item link when the game has not seen the item yet
+X.On("GET_ITEM_INFO_RECEIVED", function() X.Debounce("lootinfo", 0.5, function() UI.Refresh() X.Fire("XNRT_LOOT_POPUP") end) end)
+-- for tests and other tabs
+function UI.LootSelect(u) S.selE, S.selU = nil, u UI.Refresh(true) end
+function UI.LootSelectEntry(e) S.selE, S.selU = e, e and e.u UI.Refresh(true) end
+
+-- [[ the popup ]]
+local MAX_ROWS = 5
+local ROW_H = 64
+local popup
+local function popupRow(i)
+	local row = K.Panel(popup, 470, ROW_H - 4)
+	row:SetPoint("TOPLEFT", 6, -30 - (i - 1) * ROW_H)
+	row.icon = CreateFrame("Button", nil, row)
+	row.icon:SetSize(36, 36)
+	row.icon:SetPoint("TOPLEFT", 6, -6)
+	row.tex = row.icon:CreateTexture(nil, "ARTWORK")
+	row.tex:SetAllPoints()
+	itemTip(row.icon, function() return row.link end)
+	row.name = K.Label(row, "", "GameFontNormal")
+	row.name:SetPoint("TOPLEFT", 48, -6)
+	row.name:SetWidth(380)
+	row.name:SetWordWrap(false)
+	row.from = K.Label(row, "", "GameFontDisableSmall")
+	row.from:SetPoint("TOPLEFT", 48, -21)
+	row.from:SetWidth(380)
+	local function answer(c, x) if row.u then X.Answer(row.u, c, x) end end
+	row.close = K.Button(row, "X", 22, 20, function() answer("pass") end)
+	row.close:SetPoint("TOPRIGHT", -4, -4)
+	K.Tooltip(row.close, "Close", "Closing counts as pass.")
+	row.bis = K.Button(row, "BiS", 50, 20, function() answer("bis") end)
+	row.bis:SetPoint("BOTTOMLEFT", 48, 5)
+	row.upgrade = K.Button(row, "Upgrade", 70, 20, function() answer("upgrade") end)
+	row.upgrade:SetPoint("LEFT", row.bis, "RIGHT", 4, 0)
+	row.offspec = K.Button(row, "Offspec", 70, 20, function() answer("offspec") end)
+	row.offspec:SetPoint("LEFT", row.upgrade, "RIGHT", 4, 0)
+	row.text = K.Edit(row, 116)
+	row.text:SetPoint("LEFT", row.offspec, "RIGHT", 10, 0)
+	row.text:SetMaxLetters(60)
+	row.other = K.Button(row, "Other", 60, 20, function() answer("other", row.text:GetText()) end)
+	row.other:SetPoint("LEFT", row.text, "RIGHT", 4, 0)
+	row.other:SetEnabled(false)
+	K.Tooltip(row.other, "Other", "Type something into the box first (for example \"pvp\").")
+	-- Other stays greyed out until something is typed
+	row.text:SetScript("OnTextChanged", function(self) row.other:SetEnabled(X.Trim(self:GetText() or "") ~= "") end)
+	row.text:SetScript("OnEnterPressed", function(self)
+		self:ClearFocus()
+		if X.Trim(self:GetText() or "") ~= "" then answer("other", self:GetText()) end
+	end)
+	return row
+end
+local function buildPopup()
+	popup = K.Panel(UIParent, 482, 100, K.colors.bg)
+	popup:SetFrameStrata("DIALOG")
+	popup:SetPoint("TOP", 0, -140)
+	popup:EnableMouse(true)
+	popup:SetMovable(true)
+	popup:SetClampedToScreen(true)
+	popup:RegisterForDrag("LeftButton")
+	popup:SetScript("OnDragStart", popup.StartMoving)
+	popup:SetScript("OnDragStop", popup.StopMovingOrSizing)
+	popup.title = K.Label(popup, "|cff8f6cffXNRT|r  Loot is given out - what is it for you?", "GameFontNormal")
+	popup.title:SetPoint("TOPLEFT", 10, -9)
+	popup.passAll = K.Button(popup, "Pass all", 80, 20, function()
+		-- the rows fill up again with every answer: take the items first
+		local shown = {}
+		for _, row in ipairs(popup.rows) do
+			if row:IsShown() and row.u then shown[#shown + 1] = row.u end
+		end
+		for _, u in ipairs(shown) do X.Answer(u, "pass") end
+	end)
+	popup.passAll:SetPoint("TOPRIGHT", -6, -5)
+	K.Tooltip(popup.passAll, "Pass all", "Passes on every item shown here.")
+	popup.more = K.Label(popup, "", "GameFontDisableSmall")
+	popup.rows = {}
+	UI.lootPopup = popup
+end
+local function refreshPopup()
+	local queue = X.lootPopup
+	-- items that were assigned or answered meanwhile go away
+	for i = #queue, 1, -1 do
+		local it = X.lootSession[queue[i]]
+		if not it or it.w then table.remove(queue, i) end
+	end
+	if #queue == 0 then
+		if popup then popup:Hide() end
+		return
+	end
+	if not popup then buildPopup() end
+	local shown = math.min(#queue, MAX_ROWS)
+	for i = 1, MAX_ROWS do
+		local u = queue[i]
+		local row = popup.rows[i]
+		if u then
+			if not row then row = popupRow(i) popup.rows[i] = row end
+			local it = X.lootSession[u]
+			if row.u ~= u then row.text:SetText("") row.other:SetEnabled(false) end
+			row.u, row.link = u, it.l
+			row.tex:SetTexture(iconOf(it.i))
+			row.name:SetText(nameOf({name = it.n, id = it.i, q = it.q, test = it.test}))
+			local mine = it.a and it.a[X.Me()]
+			row.from:SetText("from " .. who(it.by) .. (mine and ("   your answer now: " .. X.ChoiceText(mine.c) .. (mine.x and (" " .. mine.x) or "")) or ""))
+			row:Show()
+		elseif row then
+			row.u = nil
+			row:Hide()
+		end
+	end
+	local more = #queue - shown
+	popup.more:ClearAllPoints()
+	popup.more:SetPoint("TOPLEFT", 10, -30 - shown * ROW_H)
+	popup.more:SetText(more > 0 and (more .. " more item" .. (more > 1 and "s" or "") .. " waiting - they show when you answer these") or "")
+	popup:SetHeight(34 + shown * ROW_H + (more > 0 and 16 or 0))
+	popup:Show()
+end
+UI.RefreshLootPopup = refreshPopup
+X.On("XNRT_LOOT_POPUP", refreshPopup)
+X.On("XNRT_LOOT", function() if popup and popup:IsShown() then refreshPopup() end end)
