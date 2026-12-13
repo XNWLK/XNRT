@@ -1,7 +1,8 @@
 -- The Loot tab and the loot popup.
 -- Loot tab: the loot of the running log (else the newest log) and every item given out in this session; pick one to
 -- see who answered what. Raid leader / assist: "Give out" (popup to everyone with XNRT), "Assign" (pick a player),
--- "Trade" (try the trade with the winner again). Everyone: "My answer" opens the popup again to change the answer.
+-- "Trade" (try the trade with the winner again). Everyone: "My answer" opens the popup again to change the answer;
+-- "Remove" takes the item off my own list (Loot.lua X.RemoveLoot; an open item I gave out closes the raid's popups).
 -- The popup is its own window: one row per item given out, BiS / Upgrade / Offspec / Other (needs a text); closing a
 -- row (X) or "Pass all" counts as pass.
 local ADDON, X = ...
@@ -90,6 +91,29 @@ local function assignMenu(anchor, r, v)
 	K.Menu(anchor, items)
 end
 
+-- "Remove": asks first, then the selection moves to the next row (else the one before, else none)
+local function sameRow(a, b)
+	return (a.e ~= nil and a.e == b.e) or (a.u ~= nil and a.u == b.u)
+end
+local function askRemove(r)
+	local v = X.LootView(r)
+	local kind = X.LootRemoveKind(r)
+	local text = "Remove " .. nameOf(v) .. " from the loot list?\n"
+	if kind == "open" then text = text .. "It is still open for the raid - their popups close too."
+	elseif kind == "openOther" then text = text .. "Only your list changes - it stays open for the raid."
+	elseif kind == "assigned" then text = text .. "It is assigned already: only your list changes, nobody else's."
+	else text = text .. "Only your own list changes." end
+	local f = UI.Confirm(text, "Remove", function()
+		local rows, at = S.rows or {}, nil
+		for i, x in ipairs(rows) do if sameRow(x, r) then at = i break end end
+		local nextRow = at and (rows[at + 1] or rows[at - 1]) or nil
+		X.RemoveLoot(r)
+		pick(nextRow)
+	end)
+	-- room for the longer text (item names wrap)
+	if f and f.text and f.text.GetStringHeight then f:SetHeight(math.max(110, math.ceil(f.text:GetStringHeight()) + 64)) end
+end
+
 local function build(p)
 	S.panel = p
 	S.title = K.Label(p, "", "GameFontNormal")
@@ -130,31 +154,38 @@ local function build(p)
 	S.sub:SetPoint("TOPLEFT", 52, -28)
 	S.sub:SetWidth(290)
 
-	S.give = K.Button(d, "Give out", 80, 22, function()
+	-- five buttons in one row: 68 + 58 + 52 + 78 + 60 + 4 gaps of 4 = 332, from x 8 to 340 (the panel is 350 wide)
+	S.give = K.Button(d, "Give out", 68, 22, function()
 		local r = selected()
 		if r then X.GiveOut(r.e or r.it, r.log) end
 	end)
 	-- below the two lines the "looted by ... given out by ..." line can take
 	S.give:SetPoint("TOPLEFT", 8, -58)
 	K.Tooltip(S.give, "Give out", "Sends a popup with this item to everyone in the group who has XNRT. Raid leader or assist only.")
-	S.assign = K.Button(d, "Assign", 70, 22, function(self)
+	S.assign = K.Button(d, "Assign", 58, 22, function(self)
 		local r = selected()
 		if r then assignMenu(self, r, X.LootView(r)) end
 	end)
 	S.assign:SetPoint("LEFT", S.give, "RIGHT", 4, 0)
 	K.Tooltip(S.assign, "Assign", "Gives the item to a player: the popups close and the winner goes into the raid log. Then a trade opens if the item is in your bags and the player is close. Raid leader or assist only.")
-	S.trade = K.Button(d, "Trade", 64, 22, function()
+	S.trade = K.Button(d, "Trade", 52, 22, function()
 		local r = selected()
 		if r and r.u then X.TradeLoot(r.u) end
 	end)
 	S.trade:SetPoint("LEFT", S.assign, "RIGHT", 4, 0)
 	K.Tooltip(S.trade, "Trade", "Opens a trade with the winner and puts the item in (you accept it yourself).")
-	S.mine = K.Button(d, "My answer", 90, 22, function()
+	S.mine = K.Button(d, "My answer", 78, 22, function()
 		local r = selected()
 		if r and r.u then X.ShowLootPopup(r.u) end
 	end)
 	S.mine:SetPoint("LEFT", S.trade, "RIGHT", 4, 0)
 	K.Tooltip(S.mine, "My answer", "Opens the popup again to change your answer (until the item is assigned).")
+	S.remove = K.Button(d, "Remove", 60, 22, function()
+		local r = selected()
+		if r then askRemove(r) end
+	end)
+	S.remove:SetPoint("LEFT", S.mine, "RIGHT", 4, 0)
+	K.Tooltip(S.remove, "Remove", "Takes the item off your loot list (asks first). Only your own list and log change; if you gave it out and it is not assigned yet, the raid's popups close too.")
 	S.state = K.Label(d, "", "GameFontHighlightSmall")
 	S.state:SetPoint("TOPLEFT", 8, -86)
 	S.state:SetWidth(334)
@@ -191,7 +222,7 @@ local function refresh(p)
 		S.state:SetText("")
 		S.answers:SetItems({})
 		S.waiting:SetText("")
-		for _, b in ipairs({S.give, S.assign, S.trade, S.mine}) do b:SetEnabled(false) end
+		for _, b in ipairs({S.give, S.assign, S.trade, S.mine, S.remove}) do b:SetEnabled(false) end
 		return
 	end
 	local v = X.LootView(r)
@@ -203,6 +234,7 @@ local function refresh(p)
 	S.assign:SetEnabled(lead)
 	S.trade:SetEnabled(it ~= nil and it.w ~= nil and it.w ~= X.Me() and not it.traded and X.LootInBags(it.i))
 	S.mine:SetEnabled(it ~= nil and it.go == true and not it.w)
+	S.remove:SetEnabled(true)
 	local state
 	if v.winner then state = "Assigned to " .. who(v.winner) .. (v.traded and "  |cff999999(traded)|r" or (X.LootTradePending(it) and "  |cffffd100(trade waiting)|r" or ""))
 	elseif v.out then state = "Given out - waiting for answers."
@@ -229,6 +261,7 @@ X.On("GET_ITEM_INFO_RECEIVED", function() X.Debounce("lootinfo", 0.5, function()
 -- for tests and other tabs
 function UI.LootSelect(u) S.selE, S.selU = nil, u UI.Refresh(true) end
 function UI.LootSelectEntry(e) S.selE, S.selU = e, e and e.u UI.Refresh(true) end
+function UI.LootSelected() local r = selected() return r and X.LootView(r) or nil end
 
 -- [[ the popup ]]
 local MAX_ROWS = 5

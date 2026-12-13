@@ -8,6 +8,7 @@
 --   AN {u, c, x}                         an answer: c = bis / upgrade / offspec / other / pass, x = the Other text
 --   AS {u, w, i, n, q, l, by, test}      assigned to player w (only from a raid leader / assist)
 --   LQ / LS {items}                      after a /reload or joining: "what is open?" - each giver answers with theirs
+--   CX {u}                               an open item was removed: popups close (only from its giver or a lead)
 -- The items given out are kept for 12 hours (X.lootSession, saved), so they survive a /reload.
 local ADDON, X = ...
 
@@ -505,6 +506,70 @@ function X.AddLootItem(entry)
 	it.manual, it.who = entry.manual, entry.who
 	changed()
 	return it
+end
+
+-- [[ removing an item ]] (the Loot tab's "Remove") takes an item out of MY lists only: the log entry the row shows (and
+-- the running log's entry with the same id), the session item, my popup and a waiting trade. Logs are local, so this
+-- never changes anybody else's log.
+-- An item still open for answers (given out, not assigned yet): when I gave it out or I am a lead, everyone's popup
+-- closes too (CX). An assigned item only leaves my lists - the give-out is over, nobody is told.
+local function canClose(it)
+	return it ~= nil and it.go == true and not it.w and (it.by == X.Me() or X.CanLead())
+end
+-- what removing a row means: "open" (popups close for the raid), "openOther" (open, but only my list changes),
+-- "assigned" or "plain" (not given out)
+function X.LootRemoveKind(r)
+	local it = r and r.u and X.lootSession[r.u]
+	if it and it.go and not it.w then return canClose(it) and "open" or "openOther" end
+	if r and X.LootView(r).winner then return "assigned" end
+	return "plain"
+end
+local function dropFromLog(log, e, u)
+	local n = 0
+	if not log or not log.loot then return 0 end
+	for i = #log.loot, 1, -1 do
+		local x = log.loot[i]
+		if (e and x == e) or (u and x.u == u) then table.remove(log.loot, i) n = n + 1 end
+	end
+	return n
+end
+-- r = a row of X.LootRows(); returns true (and whether the raid's popups were closed)
+function X.RemoveLoot(r)
+	if not r then return false end
+	local u = r.u or (r.e and r.e.u) or (r.it and r.it.u)
+	local it = u and X.lootSession[u]
+	local close = canClose(it)
+	local n = dropFromLog(r.log, r.e, u)
+	local active = X.ActiveLog()
+	if u and active and active ~= r.log then n = n + dropFromLog(active, nil, u) end
+	if it then
+		it.trade = nil
+		X.lootSession[u] = nil
+		n = n + 1
+	end
+	if u then popupRemove(u) end
+	if n == 0 then return false end
+	if close then X.Send({k = "CX", u = u}, nil, 1) end
+	X.LootChanged(r.log or active)
+	changed()
+	return true, close
+end
+X.commHandlers.CX = function(msg, sender)
+	local it = type(msg.u) == "string" and X.lootSession[msg.u]
+	-- an assigned item is not taken back (the giver's Remove only sends CX for open items)
+	if not it or it.w then return end
+	if sender ~= it.by and not X.IsLeadName(sender) then return end
+	X.lootSession[msg.u] = nil
+	popupRemove(msg.u)
+	-- My own log entry stays. Kept simple: a give-out never adds a log entry (only Assign does, and assigned items are
+	-- not taken back), so an entry with this id is my own record of the drop - only its "given out" marks and answers
+	-- go, it becomes a plain looted item again.
+	local e, log = entryOf(msg.u)
+	if e then
+		e.u, e.out, e.by, e.answers = nil, nil, nil, nil
+		X.LootChanged(log)
+	end
+	changed()
 end
 
 -- [[ what the Loot tab lists ]] the running log (else the newest log) and every item of this session, newest first:
