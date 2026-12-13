@@ -1,5 +1,6 @@
 -- Before the pull: who is missing a flask, food or a class buff (read from everyone's buffs, outside combat), and what
--- consumables each XNRT user carries (each one counts their own bags and answers).
+-- consumables each XNRT user carries (each one counts their own bags and answers). Checks made while a log runs are
+-- kept in that log (log.prep).
 local ADDON, X = ...
 
 -- a category is met when any buff name starts with one of its texts; `class` = only checked if that class is in the raid
@@ -63,13 +64,11 @@ function X.BuffCheck()
 	return out
 end
 
--- [[ preparation history ]] buff and consumable checks made during a raid go into its log (log.prep, the last 12):
--- {t, kind = "buffs" / "cons", missing = {[name] = "Flask, Food"}}
+-- [[ preparation history ]] buff and consumable checks made while a log runs go into that log (log.prep, the last
+-- 12): {t, kind = "buffs" / "cons", missing = {[name] = "Flask, Food"}}
 function X.SavePrep(kind, results)
-	local team = X.Team()
-	if not team or not X.CurrentLog then return end
-	local log, key = X.CurrentLog(team)
-	if not log or not key or not X.CanEdit(team, key) then return end
+	local log = X.ActiveLog()
+	if not log then return end
 	local missing = {}
 	if kind == "buffs" then
 		for _, e in ipairs(results) do
@@ -82,30 +81,25 @@ function X.SavePrep(kind, results)
 			if #none > 0 then missing[name] = table.concat(none, ", ") end
 		end
 	end
-	X.EditDoc(team, key, function(l)
-		l.prep = l.prep or {}
-		l.prep[#l.prep + 1] = {t = X.Now(), kind = kind, missing = missing}
-		while #l.prep > 12 do table.remove(l.prep, 1) end
-	end)
+	log.prep = log.prep or {}
+	log.prep[#log.prep + 1] = {t = X.Now(), kind = kind, missing = missing}
+	while #log.prep > 12 do table.remove(log.prep, 1) end
+	X.Fire("XNRT_LOG")
 end
--- a player's preparation over the team's last n raids: {checks = n, missed = {[label] = count}}
-function X.PrepOf(team, main, n)
-	team = team or X.Team()
-	local names = {[main] = true}
-	for _, alt in ipairs(X.AltsOf(main, team)) do names[alt] = true end
+-- a player's preparation over the last n logs they were in (logs of one team name; teamName nil = all logs):
+-- {checks = number of buff checks, missed = {[label] = count}}
+function X.PrepOf(teamName, name, n)
 	local out = {checks = 0, missed = {}}
-	for i, e in ipairs(X.Logs(team)) do
-		if n and i > n then break end
-		local present = false
-		for name in pairs(names) do if e.log.att and e.log.att[name] then present = true end end
-		if present then
-			for _, check in ipairs(e.log.prep or {}) do
+	local seen = 0
+	for _, log in ipairs(X.Logs(teamName)) do
+		if log.att and log.att[name] then
+			seen = seen + 1
+			if n and seen > n then break end
+			for _, check in ipairs(log.prep or {}) do
 				if check.kind == "buffs" then
 					out.checks = out.checks + 1
-					for name in pairs(names) do
-						local m = check.missing and check.missing[name]
-						if m then for label in m:gmatch("[^,]+") do label = X.Trim(label) out.missed[label] = (out.missed[label] or 0) + 1 end end
-					end
+					local m = check.missing and check.missing[name]
+					if m then for label in m:gmatch("[^,]+") do label = X.Trim(label) out.missed[label] = (out.missed[label] or 0) + 1 end end
 				end
 			end
 		end
@@ -127,21 +121,38 @@ function X.BuffCheckLines()
 	if #lines == 0 then lines[1] = "Buff check: everyone has everything" end
 	return lines
 end
+-- posts the buff check in raid (or party) chat; inside instances the game may not let addons post
+function X.PostBuffCheck()
+	if not IsInGroup() then X.Print("you are not in a group") return false end
+	if C_ChatInfo.InChatMessagingLockdown and X.Try(C_ChatInfo.InChatMessagingLockdown) then
+		X.Print("the game does not let addons post in chat here - read it in the XNRT window instead")
+		return false
+	end
+	local channel = IsInRaid() and "RAID" or "PARTY"
+	for i, line in ipairs(X.BuffCheckLines()) do
+		X.After((i - 1) * 0.25, function() C_ChatInfo.SendChatMessage(line, channel) end)
+	end
+	return true
+end
+-- the raid leader and assists: a buff check on every ready check (setting buffCheckOnReady)
 X.On("READY_CHECK", function()
-	local team = X.Team()
-	if X.S().buffCheckOnReady and team and X.IsLead(team) and IsInRaid() and not InCombatLockdown() then
+	if X.S().buffCheckOnReady and X.CanLead() and IsInRaid() and not InCombatLockdown() then
 		X.BuffCheck()
 		local lines = X.BuffCheckLines()
 		for _, l in ipairs(lines) do X.Print(l) end
 	end
 end)
 
--- [[ consumables ]] document "cons" = {items = {"Major Mana Potion", ...}} (leaders and officers edit the list)
+-- [[ consumables ]] the items to count: my own list (setting consumables), else the default list
 X.DEFAULT_CONSUMABLES = {"Major Mana Potion", "Major Healing Potion", "Greater Fire Protection Potion", "Flask of",
 	"Elixir of", "Healthstone", "Soul Shard", "Free Action Potion", "Limited Invulnerability Potion"}
-function X.ConsumableList(team)
-	local d = X.Doc(team or X.Team(), "cons")
-	return (d and d.items) or X.DEFAULT_CONSUMABLES
+function X.ConsumableList()
+	local list = X.S().consumables
+	return (type(list) == "table" and #list > 0) and list or X.DEFAULT_CONSUMABLES
+end
+function X.SetConsumableList(list)
+	X.S().consumables = (type(list) == "table" and #list > 0) and list or nil
+	X.Fire("XNRT_CONSUMABLES")
 end
 -- my own bags: {[text] = count}, {[text] = icon of the first item found}
 function X.CountMine(list)
@@ -187,6 +198,8 @@ function X.AskConsumables()
 	X.consumables = {[X.Me()] = {t = GetTime(), counts = counts}}
 	X.Send({k = "CQ", items = list}, nil, 1)
 	X.Fire("XNRT_CONSUMABLES")
+	-- alone (or nobody answers): my own counts still go into the running log
+	X.Debounce("savecons", 6, function() X.SavePrep("cons", X.consumables) end)
 end
 X.commHandlers.CQ = function(msg, sender)
 	if not X.InMyGroup(sender) or type(msg.items) ~= "table" then return end
@@ -200,6 +213,6 @@ X.commHandlers.CR = function(msg, sender)
 	X.consumables[sender] = {t = GetTime(), counts = msg.counts}
 	if type(msg.icons) == "table" then learnIcons(msg.icons) end
 	X.Fire("XNRT_CONSUMABLES")
-	-- once the answers are in, the check goes into the raid log
+	-- once the answers are in, the check goes into the running log
 	X.Debounce("savecons", 6, function() X.SavePrep("cons", X.consumables) end)
 end
