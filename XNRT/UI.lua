@@ -426,6 +426,7 @@ SlashCmdList.XNRT = function(msg)
 	elseif cmd == "reminder" then XNRTDB.settings.reminder.shown = true UI.UpdateReminder()
 	elseif cmd == "log" then X.StartLogHere()
 	elseif cmd == "end" then X.EndRaid("ended by hand")
+	elseif cmd == "comm" then X.CommReport()
 	elseif cmd == "minimap" then XNRTDB.settings.minimap.hide = not XNRTDB.settings.minimap.hide UI.UpdateMinimap()
 	elseif cmd == "debug" then XNRTDB.settings.debug = not XNRTDB.settings.debug X.Print("debug " .. (XNRTDB.settings.debug and "on" or "off"))
 	else for _, l in ipairs(HELP) do X.Print(l) end end

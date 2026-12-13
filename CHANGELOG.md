@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- Fixed: XNRT users in a group never found each other - nothing was ever sent (a game check that is always "no" on
+  Forever held every message), and names arriving as "First-Last" were cut to the first name.
+- `/xnrt comm` shows what XNRT sends and receives, to find problems in the game.
+
 ## v0.2.0
 
 - Soft reserve (new Reserves tab): each raider reserves up to 1-3 items of a raid from the game's loot list; everyone

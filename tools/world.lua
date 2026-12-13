@@ -11,7 +11,13 @@ W.REALM = REALM
 
 -- W.regional = true: WoW Forever names - "First Last", unique in the region, no realm (set before making players)
 local function full(name)
-	if W.regional then return (name:gsub("%-.*$", "")) end
+	if W.regional then
+		-- the game sends "First-Last-ServerLabel"; players are "First Last"
+		local w = {}
+		for x in name:gmatch("[^%s%-]+") do w[#w + 1] = x end
+		if #w > 1 and w[#w] == REALM then w[#w] = nil end
+		return #w > 1 and (w[1] .. " " .. w[2]) or w[1]
+	end
 	if name:find("-", 1, true) then return name end
 	return name .. "-" .. REALM
 end
@@ -156,7 +162,7 @@ local function deliver(from, prefix, text, chatType, target)
 	for _, n in ipairs(to) do
 		local p = W.players[n]
 		if p and p.online then
-			W.after(0.05, function() W.fire(p, "CHAT_MSG_ADDON", prefix, text, chatType, W.regional and (from.name .. "-" .. REALM) or from.name, n) end, p)
+			W.after(0.05, function() W.fire(p, "CHAT_MSG_ADDON", prefix, text, chatType, W.regional and (from.name:gsub(" ", "-") .. "-" .. REALM) or from.name, n) end, p)
 		end
 	end
 end
@@ -385,7 +391,7 @@ function W.newPlayer(name, class, opts)
 	-- chat
 	env.C_ChatInfo = {
 		RegisterAddonMessagePrefix = function() return 0 end,
-		AreOutgoingAddonChatMessagesRestricted = function() return W.encounter ~= nil end,
+		AreOutgoingAddonChatMessagesRestricted = function() return true end, -- like Forever: about chat text, always true
 		InChatMessagingLockdown = function() return p.instance ~= nil end,
 		SendAddonMessage = function(prefix, text, chatType, target)
 			if type(text) ~= "string" or #text > 255 then err(p, "addon message longer than 255 bytes (" .. #tostring(text) .. ")") return 2 end

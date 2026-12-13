@@ -86,8 +86,9 @@ end
 -- [[ names ]]
 -- WoW: Forever uses region-wide unique names: a character is "First Last" (first name + surname, a space between),
 -- with no realm. There UnitName(unit) returns the first name and the SURNAME (on other clients: the name and the realm),
--- and a realm may still be added to a name with "-" ("John Hank-Realm"). XNRT keeps every player as:
---   regional names on: "John Hank" (or "John" without a surname) - any "-Realm" is dropped
+-- and addon message senders, whispers and links use the "link" spelling: "John-Hank", often with the server label
+-- added: "John-Hank-ServerLabel" (seen in the game, 2026-12-13). XNRT keeps every player as:
+--   regional names on: "John Hank" (or "John" without a surname) - dashes become a space, the server label is dropped
 --   regional names off: "Name-Realm" (the old way)
 local myRealm
 function X.Realm()
@@ -106,7 +107,15 @@ function X.Full(name)
 	if not name or name == "" then return nil end
 	name = X.Trim(name)
 	if X.Regional() then
-		return (name:gsub("%-.*$", ""))
+		-- "John Hank", "John-Hank", "John-Hank-ServerLabel", "John Hank-ServerLabel" and "John-ServerLabel" -> the
+		-- first name + surname; a last part that is my server label is dropped, anything after the surname too
+		local words = {}
+		for w in name:gmatch("[^%s%-]+") do words[#words + 1] = w end
+		if #words == 0 then return nil end
+		local label = X.Realm():gsub("[%s%-]", ""):lower()
+		if #words > 1 and label ~= "" and words[#words]:lower() == label then words[#words] = nil end
+		if #words == 1 then return words[1] end
+		return words[1] .. " " .. words[2]
 	end
 	if name:find("-", 1, true) then return name end
 	local realm = X.Realm()

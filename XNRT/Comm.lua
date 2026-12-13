@@ -15,6 +15,13 @@ local interval = 0.25  -- seconds between messages; grows when the game throttle
 local held = false     -- the game refuses addon messages right now
 local ticking = false
 X.commStats = {sent = 0, received = 0, held = 0, throttled = 0}
+-- what "/xnrt comm" shows: the last raw messages and send results, to see in the game where messages get lost
+local dbg = {recv = {}, sends = {}, secret = 0, others = 0, dropped = {}}
+X.commDebug = dbg
+local function remember(list, item, max)
+	table.insert(list, 1, item)
+	if #list > (max or 6) then list[#list] = nil end
+end
 
 local function b36(n)
 	local digits = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -33,11 +40,10 @@ function X.GroupChannel()
 	return nil
 end
 
+-- Nothing to ask in advance: C_ChatInfo.AreOutgoingAddonChatMessagesRestricted is about ordinary chat text and is
+-- always true on Forever's servers (seen in the game 2026-12-13 - it held every message forever). A blocked addon
+-- message is found out by sending it: the game answers AddOnMessageLockdown (11), the message waits and is tried again.
 local function restricted()
-	if C_ChatInfo.AreOutgoingAddonChatMessagesRestricted then
-		local ok, r = pcall(C_ChatInfo.AreOutgoingAddonChatMessagesRestricted)
-		if ok and r == true then return true end
-	end
 	return false
 end
 
@@ -63,6 +69,7 @@ pump = function()
 	if channel ~= "WHISPER" then channel = X.GroupChannel() end -- the group may have changed while it waited
 	if not channel then queue = {} return end
 	local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, item.text, channel, item.target)
+	remember(dbg.sends, {t = time(), channel = channel, ok = ok, result = tostring(result), len = #item.text})
 	if not ok then
 		X.Debug("send failed: " .. tostring(result))
 	elseif result == 3 or result == 8 then -- AddonMessageThrottle / ChannelThrottle
@@ -116,6 +123,35 @@ function X.Send(msg, target, prio)
 	return true
 end
 
+-- "/xnrt comm": everything needed to see in the game why other XNRT users are not found
+function X.CommReport()
+	local q = function(s) return "\"" .. tostring(s) .. "\"" end
+	local first, second = UnitName("player")
+	X.Print("comm check - me: " .. q(X.Me()) .. "  (UnitName: " .. q(first) .. ", " .. q(second) .. ")  regional names: " ..
+		tostring(X.Regional()) .. "  server: " .. q(GetRealmName and GetRealmName()) .. " / " .. q(X.Realm()))
+	X.Print("channel: " .. tostring(X.GroupChannel()) .. "  blocked: " .. tostring(X.CommBlocked()) .. "  waiting: " .. #queue ..
+		"  sent " .. X.commStats.sent .. ", received " .. X.commStats.received .. ", held " .. X.commStats.held ..
+		", throttled " .. X.commStats.throttled .. "  hidden senders: " .. dbg.secret .. "  other addons' messages: " .. dbg.others)
+	local names = {}
+	for _, n in ipairs(X.GroupNames()) do names[#names + 1] = q(n) end
+	X.Print("group: " .. (#names > 0 and table.concat(names, ", ") or "(none)"))
+	if #dbg.sends == 0 then X.Print("sent: nothing yet") end
+	for _, s in ipairs(dbg.sends) do
+		X.Print("sent " .. date("%H:%M:%S", s.t) .. " " .. s.channel .. " " .. s.len .. " bytes -> " .. (s.ok and ("result " .. s.result) or ("ERROR " .. s.result)))
+	end
+	if #dbg.recv == 0 then X.Print("received: no XNRT message at all (not even my own echo)") end
+	for _, r in ipairs(dbg.recv) do
+		X.Print("got " .. date("%H:%M:%S", r.t) .. " " .. r.channel .. " from " .. q(r.raw) .. " -> " .. q(r.name) ..
+			(r.inGroup and "  in my group" or "  |cffff7777NOT in my group|r"))
+	end
+	local d = {}
+	for why, n in pairs(dbg.dropped) do d[#d + 1] = why .. " " .. n end
+	if #d > 0 then X.Print("dropped: " .. table.concat(d, ", ")) end
+	local peers = {}
+	for n, p in pairs(X.peers or {}) do peers[#peers + 1] = q(n) .. " " .. tostring(p.v) end
+	X.Print("XNRT users seen: " .. (#peers > 0 and table.concat(peers, ", ") or "none"))
+end
+
 function X.CommQueued()
 	return #queue
 end
@@ -130,8 +166,8 @@ X.commHandlers = {}
 
 local function deliver(text, sender, channel)
 	local msg = X.Deser(text)
-	if type(msg) ~= "table" or type(msg.k) ~= "string" then return end
-	if msg.to and msg.to ~= X.Me() then return end
+	if type(msg) ~= "table" or type(msg.k) ~= "string" then dbg.dropped.unreadable = (dbg.dropped.unreadable or 0) + 1 return end
+	if msg.to and msg.to ~= X.Me() then dbg.dropped.notForMe = (dbg.dropped.notForMe or 0) + 1 return end
 	X.commStats.received = X.commStats.received + 1
 	local fn = X.commHandlers[msg.k]
 	if fn then
@@ -141,9 +177,12 @@ local function deliver(text, sender, channel)
 end
 
 X.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
-	if prefix ~= PREFIX then return end
-	if X.IsSecret(text) or X.IsSecret(sender) then return end
+	if prefix ~= PREFIX then dbg.others = dbg.others + 1 return end
+	if X.IsSecret(text) or X.IsSecret(sender) then dbg.secret = dbg.secret + 1 return end
+	local raw = sender
 	sender = X.Full(sender)
+	remember(dbg.recv, {t = time(), raw = tostring(raw), name = tostring(sender), channel = tostring(channel),
+		inGroup = X.InMyGroup and X.InMyGroup(sender) or false})
 	if not sender or sender == X.Me() then return end
 	local flag, id, body = text:match("^([SFML])([0-9a-z]+):(.*)$")
 	if not flag then return end
