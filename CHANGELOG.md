@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- Account sync (Windows, for players with several WoW accounts on one PC): `Sync accounts.cmd` joins the raid logs,
+  team names and lockouts of all accounts after the game is closed (backups first). A deleted log stays deleted.
+
 ## v0.3.1
 
 - Raids from Warcraft Logs: Xn's WCL Analyzer (https://xnwlk.github.io/WCL/) turns a whole Warcraft Logs report into an
