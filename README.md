@@ -1,78 +1,52 @@
 # XNRT
 
-Raid leading for **World of Warcraft: Forever**, inside the game. The raid spreadsheet - rosters, groups,
-assignments, loot, attendance - as an addon that everyone in the raid shares.
+Raid leading for **World of Warcraft: Forever**, inside the game: sorted raid groups, raid logs for your teams
+(bosses, loot, attendance, raid time) with the combat log for Warcraft Logs, and handing out loot with a popup where
+everyone says what the item means to them.
 
 Type `/xnrt` in the game.
 
 ## What it does
 
-**Roster and groups**
+**Team**
 - The eight raid groups at a glance. Click two players to swap them.
-- **Sort groups by class**: every group in your class order (for example Warlock, Warlock, Mage, Mage, Shaman), with
-  one click. Nobody changes group; only the order inside each group changes.
-- Saved **layouts**: plan the groups ahead, then apply a layout to the raid in one go.
-- **Split the raid**: one 20-player raid into two equally strong 10-player raids (tanks, healers, classes and
-  strength spread evenly). Each half's leader invites their players with one click.
-- **Members**: class, main / alt, a note per player.
-- **Sign-ups** from an in-game calendar event, or pasted (a Discord sign-up list, a spreadsheet column).
-  Invite everyone who said yes with one click, or turn the sign-ups into a group layout.
+- **Sort groups by class**: every group in your class order (for example Warlock, Warlock, Mage, Mage, Shaman).
+- Saved **layouts**, and **split the raid**: one 20-player raid into two equally strong 10-player raids.
+- Your **team names** ("Xn raid", "PUG" ...) and **Start log** / **Stop log** / **Assign log**: start a log when the
+  raid begins, put it on the team, stop it when you are done. Start log turns on the combat log for Warcraft Logs
+  until you stop it.
 
-**Assignments**
-- A page per boss, plus "Whole raid" and "Trash": rows of raid mark + assignment + players
-  ("Main tank - Skull - Gorak", "Raid heals - Ann, Bea", "Curse of the Elements - Xn") and a note.
-- **Up next**: everyone with XNRT sees a small reminder with their own assignments and the note for the next boss. After a
-  kill the next boss comes up by itself.
-- Post a page to raid chat (where the game allows it).
+**Raid log** (kept on your own computer - anyone can log, or not)
+- Every boss pull, wipe and kill, with **fight reports** from the game's own damage meter: damage, healing,
+  interrupts, dispels, avoidable damage taken, deaths, who died first.
+- **Loot** of epic and better, and who got it in the end.
+- **Attendance**: who was there, for how many minutes and boss kills. The raid time from start to stop.
+- Share a log with another player as a code, or export it for Discord or a spreadsheet.
 
-**Raid log** (recorded by the raid leader's XNRT, shared with the raid)
-- The raid you entered, the first trash pull, every boss pull, wipe and kill, fight lengths, and the **clear time**
-  from the first pull to the last kill.
-- **Loot**: who got what, from which boss - master loot, free for all and rolls alike. Leaders and officers can fix an
-  entry (given to someone else, disenchanted, guild bank).
-- **Attendance**: who was there, for how many boss kills, plus a bench.
-- **Raids you were not in** (the other half of a split raid): its leader sends you a code to import - or it arrives by
-  itself the next time you are in a group together.
-- **Combat log for Warcraft Logs**: turned on with the raid log (Advanced Combat Logging too), off when the raid ends.
-- **Fight reports** after each kill, from the game's own damage meter: damage, healing, interrupts, dispels,
-  avoidable damage taken, deaths.
-
-**Soft reserve**
-- Raiders reserve items from the raid's loot list (up to 1-3, the leader decides) and everyone sees all reserves.
-- When a reserved item drops, the master looter gives it to the reserver, or rolls among several, from a panel next
-  to the loot window.
+**Loot**
+- The master looter (raid leader or assist) presses **Give out**: everyone with XNRT gets a popup with the item and
+  answers **BiS**, **Upgrade**, **Offspec** or **Other** with a note. Everyone sees all answers.
+- **Assign** gives the item to a player: it goes into the log, and a trade opens with the item put in.
 
 **History**
-- Every past raid of the team: bosses, clear times, loot, attendance.
-- Every player: attendance over the last raids, all their loot, alts counted with their main, and how often they
-  were missing flask or food at the buff checks.
-- Raid leaders: each player's damage or healing per kill over the weeks, and who improved most.
-- Export to Discord or to a spreadsheet (CSV).
+- By team: every raid, every player's attendance, all their items (and what they answered for them), buff check
+  results, and their damage or healing per kill over the weeks.
 
 **Raid tools**
 - Ready check and **buff check** (flask, food, class buffs) - also by itself on every ready check.
 - **Consumables check**: everyone with XNRT counts the items you choose in their bags.
 - Pull timer and break timer (the break shows for everyone with XNRT).
-- One-click invites, and invites for players who whisper "inv".
-- **Loot rules** for the master looter: for each rarity - leave it, give it to yourself, or give it to one player -
-  done by itself when you open a corpse.
+- **Ground markers**: a small window with the eight markers and clear all, also on keys.
 - **Mouseover marking**: hold a key and move the mouse over enemies - skull, cross, square ... in your order.
-- **Summons**: raiders ask for a summon with one click; warlocks get a list to click through. Players in another
-  zone are listed by themselves.
+- **Loot rules** for the master looter: for each rarity - leave it, give it to yourself, or give it to one player.
 - **Lockouts**: who is saved to which raid this week, alts included.
-- **Assignment check**: raiders confirm their assignments with "Got it"; you see who has.
-- **Pull reminder**: everyone's own assignment big on screen when the boss is pulled.
-- **Auto-fill** a boss page by role and class.
 - **Version check**: who in the raid has XNRT.
 
-## Roles and sharing
+## Sharing
 
-The raid leader creates the team and is its **leader**. Leaders make players **officers** (they edit assignments,
-layouts, sign-ups and the raid log) or more leaders. Everyone else is a **raider**: they see everything and change
-nothing. Players join the team by themselves when they are in a raid with its leader.
-
-Everything XNRT shares goes only to the players in your raid group - never to guild or public chat. During boss fights
-the game holds addon messages; XNRT sends its changes when the fight is over.
+Loot popups, answers, the break timer, lockouts and the version check go only to the players in your raid group -
+never to guild or public chat. During boss fights the game holds addon messages; XNRT sends them when the fight is
+over.
 
 ## Install
 

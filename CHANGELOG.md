@@ -1,7 +1,32 @@
 # Changelog
 
-## Not released yet
+## Not released yet - 0.3, a big rebuild
 
+XNRT is rebuilt around Xn's raid nights. Everything is kept on your own computer - there are no shared teams, no
+leaders or officers in XNRT any more; raid leader and assist come from the game.
+
+- **Team tab** (first tab): the raid groups and your list of team names (for example "Xn raid", "PUG").
+  - **Start log** / **Stop log**: logs no longer start or stop by themselves. Start log also turns on the combat log
+    for Warcraft Logs; it stays on until Stop log, also after leaving the raid or logging out and in again.
+  - **Assign log**: puts the running log on a team. Team names can be added, renamed and removed at any time.
+  - A log keeps the bosses killed (every attempt, with fight reports), the loot, who was there and for how many
+    minutes, and the time from start to stop.
+  - Fixed: sorting groups by class could swap the same two players forever. The groups are now sorted the way the
+    game really orders them, and sorting always stops, with a plain message.
+- **Loot tab**: the raid leader or an assist presses **Give out** on an item and everyone with XNRT gets a popup:
+  BiS, Upgrade, Offspec, or Other with a note. Everyone sees everyone's answer. **Assign** gives the item to a player,
+  writes it into the log and opens a trade with them with the item put in.
+- **Raid tab**: the bosses, the loot and who got it, attendance and fight reports of the running log or any older one.
+  A log can get or change its team here; export it, or share it as a code.
+- **History tab**: by team - every raid, every player's attendance, items (with what they answered) and damage or
+  healing over time.
+- **Tools tab**: new **ground markers** window (eight markers, clear all, key bindings). **Loot rules** fixed: they
+  gave nothing out in the game and broke the game's master loot window; they now only hand out loot as master looter,
+  never touch the game's list, retry, and say why an item could not be given. `/xnrt lootdebug` shows what they see.
+- **Test tab** (for now): a made-up item drop to try Give out, the popup and Assign.
+- Removed: assignments, the up-next reminder, the pull reminder, summons, soft reserves, sign-ups and invites, members
+  and mains / alts.
+- Older saved data from 0.2 is cleared (settings and lockouts are kept).
 - Fixed: XNRT users in a group never found each other - nothing was ever sent (a game check that is always "no" on
   Forever held every message), and names arriving as "First-Last" were cut to the first name.
 - `/xnrt comm` shows what XNRT sends and receives, to find problems in the game.
