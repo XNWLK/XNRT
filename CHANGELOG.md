@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.1
+
+- Raids from Warcraft Logs: Xn's WCL Analyzer (https://xnwlk.github.io/WCL/) turns a whole Warcraft Logs report into an
+  XNRT log code (bosses, every attempt with a fight report, who was there and for how long - no loot, the combat log
+  has none). Paste it at History > Import a log code. The same report imported twice stays one log; the Raid tab marks
+  such logs "from Warcraft Logs".
+- Loot tab: Remove button for any item (asks first). An item still open for the raid closes for everyone; only the
+  player who gave it out, or the raid leader or an assist, can close it for others.
+
 ## v0.3.0
 
 A big rebuild. XNRT is rebuilt around Xn's raid nights. Everything is kept on your own computer - there are no shared teams, no
