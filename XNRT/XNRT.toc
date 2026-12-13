@@ -10,7 +10,6 @@ Init.lua
 Serialize.lua
 Comm.lua
 Store.lua
-Compat.lua
 Sync.lua
 Roster.lua
 Log.lua

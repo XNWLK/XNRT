@@ -4,3 +4,4 @@ docs/
 CLAUDE.md
 TODO.md
 *.zip
+.claude/
