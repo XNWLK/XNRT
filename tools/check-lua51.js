@@ -3,7 +3,9 @@
 // escapes - outside strings and comments - and functions over 5.1's 60 upvalues (outer locals a function uses).
 //   node tools/check-lua51.js
 const fs = require('fs'), path = require('path');
-const fengari = require(path.join(__dirname, '..', '..', 'warlock-sim-addon', 'tools', 'node_modules', 'fengari'));
+let FENGARI = path.join(__dirname, '..', '..', 'warlock-sim-addon', 'tools', 'node_modules', 'fengari');
+if (!require('fs').existsSync(FENGARI)) FENGARI = 'C:/Claude/warlock-sim-addon/tools/node_modules/fengari'; // from a worktree
+const fengari = require(FENGARI);
 const { lua, lauxlib, to_luastring } = fengari;
 const ROOT = path.join(__dirname, '..'), ADDON = 'XNRT';
 const files = fs.readFileSync(path.join(ROOT, ADDON, ADDON + '.toc'), 'utf8').replace(/\r/g, '').split('\n')
