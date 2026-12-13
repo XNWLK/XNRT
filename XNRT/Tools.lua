@@ -285,7 +285,16 @@ function X.ImportLogCode(code)
 	log.reps = cleanList(log.reps)
 	log.loot = cleanList(log.loot)
 	log.att = cleanList(log.att, true)
-	if type(log.prep) ~= "table" then log.prep = nil end
+	-- buff checks: {t, kind, missing = {[name] = "Flask, Food"}}
+	local prep = {}
+	for _, c in ipairs(cleanList(log.prep)) do
+		if type(c.kind) == "string" then
+			local missing = {}
+			for n, m in pairs(type(c.missing) == "table" and c.missing or {}) do if type(n) == "string" and type(m) == "string" then missing[n] = m end end
+			prep[#prep + 1] = {t = tonumber(c.t), kind = c.kind, missing = missing}
+		end
+	end
+	log.prep = #prep > 0 and prep or nil
 	if type(log.team) ~= "string" or X.Trim(log.team) == "" then log.team = nil end
 	if type(log.zone) ~= "string" then log.zone = nil end
 	if type(log.by) ~= "string" then log.by = nil end

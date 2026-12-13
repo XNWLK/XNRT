@@ -467,26 +467,6 @@ local teamFilter -- nil = all
 local pickedPlayer
 local TREND_BARS = 14
 
--- a player's buff checks over the logs of a team: checks, {[label] = times missing}
-local function prepOf(team, name)
-	local checks, missed = 0, {}
-	for _, log in ipairs(X.Logs(team)) do
-		if log.att and log.att[name] and type(log.prep) == "table" then
-			for _, check in ipairs(log.prep) do
-				if type(check) == "table" and (check.kind == nil or check.kind == "buffs") then
-					checks = checks + 1
-					local m = type(check.missing) == "table" and check.missing[name]
-					if type(m) == "table" then m = table.concat(m, ",") end
-					if type(m) == "string" then
-						for label in m:gmatch("[^,]+") do label = X.Trim(label) missed[label] = (missed[label] or 0) + 1 end
-					end
-				end
-			end
-		end
-	end
-	return checks, missed
-end
-
 local function buildTrend(parent, w)
 	local tr = CreateFrame("Frame", nil, parent)
 	tr:SetSize(w, 100)
@@ -685,7 +665,8 @@ local function refreshHistory()
 	local attended, raids, present, kills, minutes = X.Attendance(teamFilter, name)
 	local role = X.RoleOf(name)
 	p.head:SetText(X.IconName(name, found.class) .. ((role == "tank" or role == "healer") and ("  " .. X.RoleIcon(role, 14) .. " " .. grey(role)) or ""))
-	local checks, missed = prepOf(teamFilter, name)
+	local prep = X.PrepOf(teamFilter, name)
+	local checks, missed = prep.checks, prep.missed
 	local missedText = {}
 	for label, n in pairs(missed) do missedText[#missedText + 1] = label .. " " .. n .. "x" end
 	table.sort(missedText)
