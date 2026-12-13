@@ -1,8 +1,8 @@
 # Changelog
 
-## Not released yet - 0.3, a big rebuild
+## v0.3.0
 
-XNRT is rebuilt around Xn's raid nights. Everything is kept on your own computer - there are no shared teams, no
+A big rebuild. XNRT is rebuilt around Xn's raid nights. Everything is kept on your own computer - there are no shared teams, no
 leaders or officers in XNRT any more; raid leader and assist come from the game.
 
 - **Team tab** (first tab): the raid groups and your list of team names (for example "Xn raid", "PUG").
