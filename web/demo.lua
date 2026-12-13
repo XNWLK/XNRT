@@ -1,5 +1,8 @@
 -- The demo raid for the browser preview: made-up players, made-up boss names (Forever's raid bosses are not public yet)
 -- and made-up numbers. It runs XNRT's real code; only the world around it is pretend. Not part of the addon.
+-- Xn leads a 20-player raid in Hyjal Summit (master looter), Ann is his assist, Tor is a raider. Xn and Ann each keep
+-- their own raid log (logs live on each computer); Tor does not log. Xn has two older nights of "Xn raid" and one of
+-- "Sesori raid 1" in his history.
 local function A(p) return p.X end
 -- WoW: Forever names: first name + surname, unique in the region, no realm
 W.regional = true
@@ -50,148 +53,178 @@ local SPECS = {
 	{"Rook", "ROGUE"}, {"Hawk", "HUNTER"}, {"Tika", "SHAMAN"}, {"Sel", "PRIEST"}, {"Vex", "WARLOCK"},
 	{"Nyx", "ROGUE"}, {"Oak", "DRUID"}, {"Zed", "MAGE"}, {"Brim", "WARRIOR"}, {"Arro", "HUNTER"},
 }
+local CLASS = {}
+for _, s in ipairs(SPECS) do CLASS[s[1]] = s[2] end
+CLASS.Kael, CLASS.Dorn = "MAGE", "WARRIOR"
 DEMO = {players = {}}
 for i, s in ipairs(SPECS) do
 	DEMO.players[i] = W.newPlayer(full(s[1]), s[2], {noAddon = i > 5})
+	-- the version in XNRT.toc (web/preview.js passes it; the stand-in client would say 0.1.0)
+	if i <= 5 and XNRT_VERSION and XNRT_VERSION ~= "" then DEMO.players[i].X.VERSION = XNRT_VERSION end
 end
 local ps = DEMO.players
 local xn, ann, tor = ps[1], ps[2], ps[3]
 local X = A(xn)
+local day = 86400
 
--- the team
-local team = X.CreateTeam("Night Shift")
-X.SetRole(team, full("Ann"), "officer")
--- a raid group in no particular order (the sort button tidies it)
+-- [[ the raid group ]] in no particular order (the sort button tidies it); Xn leads and is master looter, Ann assists
 local order = {"Xn", "Gorak", "Mo", "Lyra", "Rook", "Ann", "Tor", "Wil", "Hawk", "Fenn", "Sha", "Mia", "Nyx", "Sel", "Vex",
-	"Tika", "Zed", "Oak", "Brim", "Arro"}
+	"Tika", "Zed", "Oak", "Brim"} -- Arro comes late (joins after the first boss)
 for i, n in ipairs(order) do order[i] = full(n) end
 W.makeGroup(order)
+W.group.assist[full("Ann")] = true
+W.lootMethod, W.masterLooter, W.lootThreshold = 2, full("Xn"), 2
+W.rosterChanged()
 W.advance(25)
-X.SetMember(team, full("Gorak"), {class = "WARRIOR", note = "main tank"})
-X.SetMember(team, full("Tor"), {class = "WARRIOR", note = "off tank"})
-X.SetMember(team, full("Xnalt"), {class = "MAGE", main = full("Xn")})
-X.SetMember(team, full("Wil"), {class = "WARLOCK", note = "soulstones"})
 
--- [[ two past raids ]]
+-- [[ Xn's own lists ]] team names, roles (for the split)
+for _, n in ipairs({"Xn raid", "Sesori raid 1", "Sesori raid 2", "PUG"}) do X.AddTeamName(n) end
+for _, r in ipairs({{"Gorak", "tank"}, {"Tor", "tank"}, {"Brim", "tank"}, {"Ann", "healer"}, {"Lyra", "healer"}, {"Sel", "healer"},
+	{"Fenn", "healer"}, {"Oak", "healer"}, {"Sha", "healer"}, {"Tika", "healer"}}) do
+	X.SetRole(full(r[1]), r[2])
+end
+A(ann).AddTeamName("Xn raid")
+A(ann).AddTeamName("Barrow alts")
+
+-- [[ two older nights of "Xn raid" and one of "Sesori raid 1" ]] written straight into Xn's saved logs, in the shape
+-- Log.lua keeps them (the night itself is played below with the real code)
 local now = X.Now()
-local day = 86400
-local function att(names, kills)
-	local t = {}
+local DPS = {Xn = 1040, Vex = 990, Wil = 960, Mo = 1010, Mia = 980, Zed = 940, Rook = 890, Nyx = 860, Hawk = 760, Arro = 740,
+	Gorak = 420, Tor = 450, Brim = 430}
+local HPS = {Ann = 900, Lyra = 860, Sel = 770, Oak = 700, Fenn = 650, Sha = 610, Tika = 580}
+-- a fight report: everyone's damage / healing for `dur` seconds; `better` = {name = factor} (who is improving)
+local function report(boss, id, t, dur, kill, names, scale, better)
+	local players = {}
 	for _, n in ipairs(names) do
-		local class
-		for _, s in ipairs(SPECS) do if s[1] == n then class = s[2] end end
-		t[full(n)] = {c = class, j = 0, l = 0, k = kills, s = 20}
+		local f = scale * ((better and better[n]) or 1)
+		local p = {c = CLASS[n]}
+		if DPS[n] then p.d = math.floor(DPS[n] * f * dur) end
+		if HPS[n] then p.h = math.floor(HPS[n] * f * dur) p.d = math.floor(40 * dur) end
+		p.dt = math.floor((CLASS[n] == "WARRIOR" and 2600 or 300) * dur * (kill and 1 or 1.4))
+		players[full(n)] = p
 	end
-	return t
+	local rep = {boss = boss, id = id, dur = dur, t = t, kill = kill, players = players}
+	if not kill then
+		local who = names[#names]
+		players[full(who)].x = 1
+		players[full(who)].dt2 = math.floor(dur * 0.4)
+		rep.first = {name = full(who), t = players[full(who)].dt2}
+	end
+	return rep
 end
-local everyone = {}
-for _, s in ipairs(SPECS) do everyone[#everyone + 1] = s[1] end
-local function past(key, raid, started, bosses, loot, missing, bench, total)
+-- night = {team, zone, ago (days), bosses = {{name, id, tries = {seconds, kill?}...}}, loot = {{id, who, winner, answers}},
+-- missing = {names}, scale, better, prep}
+local function pastNight(night)
+	local started = now - night.ago * day - 4 * 3600
 	local names = {}
-	for _, n in ipairs(everyone) do if not missing[n] then names[#names + 1] = n end end
-	local kills = 0
-	for _, b in ipairs(bosses) do if b.killed then kills = kills + 1 end end
-	X.EditDoc(team, key, function(log)
-		log.id = key:sub(5)
-		log.raid, log.raidKey, log.size, log.started = raid, X.KeyOf(raid), 20, started
-		log.firstPull = started + 600
-		log.bosses = bosses
-		local last = 0
-		for _, b in ipairs(bosses) do if b.killed and b.killed > last then last = b.killed end end
-		log.lastKill = last
-		log.ended = last + 600
-		log.cleared = kills == total
-		log.total = total
-		log.recorder = full("Xn")
-		log.loot = loot
-		log.att = att(names, kills)
-		log.kills = kills
-		log.snaps = 30
-		log.bench = bench
-	end)
-	X.EditDoc(team, "logindex", function(d) d.list = d.list or {} table.insert(d.list, {key = key, raid = raid, started = started}) end)
+	for _, n in ipairs(night.players) do if not (night.missing or {})[n] then names[#names + 1] = n end end
+	local log = {id = os.date("%Y%m%d-%H%M%S", started), team = night.team, zone = night.zone, by = full("Xn"), started = started,
+		bosses = {}, reps = {}, loot = {}, att = {}, kills = 0}
+	local t = started + 15 * 60
+	for _, b in ipairs(night.bosses) do
+		local entry = {name = b.name, id = b.id, pulls = 0, wipes = 0, tries = {}, reps = {}}
+		for _, try in ipairs(b.tries) do
+			t = t + 8 * 60
+			local s, e = t, t + try[1]
+			t = e
+			entry.pulls = entry.pulls + 1
+			entry.tries[#entry.tries + 1] = {s = s, e = e, k = try[2] or nil}
+			log.reps[#log.reps + 1] = report(b.name, b.id, e, try[1], try[2] == true, names, night.scale, night.better)
+			entry.reps[#entry.reps + 1] = #log.reps
+			if try[2] then
+				entry.killed, entry.dur = e, try[1]
+				log.kills = log.kills + 1
+			else
+				entry.wipes = entry.wipes + 1
+			end
+		end
+		log.bosses[#log.bosses + 1] = entry
+		for _, l in ipairs(night.loot) do
+			if l.boss == b.name then
+				local it = W.items[l[1]]
+				local e = {t = t + 60, item = l[1], name = it.name, q = it.q, link = W.link(l[1]), who = full(l[2]), boss = b.name}
+				if l.winner then e.winner, e.out, e.by = full(l.winner), true, full("Xn") end
+				if l.answers then
+					e.answers = {}
+					for n, a in pairs(l.answers) do e.answers[full(n)] = {c = a[1], x = a[2]} end
+				end
+				log.loot[#log.loot + 1] = e
+			end
+		end
+	end
+	log.stopped = t + 20 * 60
+	local minutes = math.floor((log.stopped - started) / 60)
+	for _, n in ipairs(names) do
+		local late = (night.late or {})[n] or 0
+		log.att[full(n)] = {c = CLASS[n], j = started + late * 60, l = log.stopped, m = minutes - late, k = log.kills}
+	end
+	local missing = {}
+	for n, what in pairs(night.prep or {}) do missing[full(n)] = what end
+	log.prep = {{t = started + 10 * 60, kind = "buffs", missing = missing}}
+	xn.env.XNRTDB.logs[log.id] = log
+	return log
 end
-local t1 = now - 7 * day - 3 * 3600
-past("log:demo-hyjal-week1", "Hyjal Summit", t1, {
-	{name = "Frostwarden Rhaal", id = 3101, pulls = 1, wipes = 0, killed = t1 + 1500, dur = 241},
-	{name = "The Ashen Colossus", id = 3102, pulls = 3, wipes = 2, killed = t1 + 3900, dur = 305},
-	{name = "Kaz'thul the Corruptor", id = 3103, pulls = 2, wipes = 1, killed = t1 + 5600, dur = 352},
-	{name = "Sentinel Thalira", id = 3104, pulls = 4, wipes = 4},
-}, {
-	{t = t1 + 1600, item = 30001, name = "Frostwarden's Mantle", q = 4, who = full("Vex"), boss = "Frostwarden Rhaal", how = "master loot"},
-	{t = t1 + 1610, item = 30002, name = "Ring of Glacial Will", q = 4, who = full("Lyra"), boss = "Frostwarden Rhaal", how = "master loot"},
-	{t = t1 + 4000, item = 30004, name = "Cinderplate Gauntlets", q = 4, who = full("Gorak"), boss = "The Ashen Colossus", how = "master loot"},
-	{t = t1 + 4010, item = 30007, name = "Hyjal Tier Token: Hands", q = 4, who = full("Xn"), boss = "The Ashen Colossus", how = "master loot"},
-	{t = t1 + 5700, item = 30005, name = "Corruptor's Crooked Staff", q = 4, who = full("Mia"), boss = "Kaz'thul the Corruptor", how = "master loot"},
-	{t = t1 + 5710, item = 30006, name = "Felstained Robe", q = 4, who = full("Sel"), boss = "Kaz'thul the Corruptor", how = "master loot", note = "disenchanted"},
-}, {Arro = true, Zed = true}, {full("Arro")}, 6)
-local t2 = now - 14 * day - 3 * 3600
-past("log:demo-onyxia-week0", "Onyxia's Lair", t2, {
-	{name = "Onyxia", id = 1084, pulls = 2, wipes = 1, killed = t2 + 2400, dur = 412},
-}, {
-	{t = t2 + 2500, item = 30011, name = "Head of Onyxia", q = 4, who = full("Gorak"), boss = "Onyxia", how = "master loot"},
-	{t = t2 + 2510, item = 30012, name = "Dragonslayer's Signet", q = 4, who = full("Tika"), boss = "Onyxia", how = "master loot"},
-	{t = t2 + 2520, item = 30010, name = "Onyxia Hide Backpack", q = 4, who = full("Hawk"), boss = "Onyxia", how = "free for all"},
-}, {Oak = true}, {}, 1)
+local HYJAL20 = {}
+for _, s in ipairs(SPECS) do HYJAL20[#HYJAL20 + 1] = s[1] end
+pastNight({team = "Xn raid", zone = "Hyjal Summit", ago = 14, players = HYJAL20, missing = {Oak = true}, late = {Zed = 35},
+	scale = 0.82, better = {Mia = 0.74, Zed = 0.88, Rook = 0.86},
+	bosses = {
+		{name = "Frostwarden Rhaal", id = 3101, tries = {{198}, {262, true}}},
+		{name = "The Ashen Colossus", id = 3102, tries = {{171}, {140}, {318, true}}},
+		{name = "Kaz'thul the Corruptor", id = 3103, tries = {{210}, {190}}},
+	},
+	loot = {
+		{30001, "Xn", boss = "Frostwarden Rhaal", winner = "Vex", answers = {Vex = {"bis"}, Wil = {"upgrade"}}},
+		{30015, "Xn", boss = "Frostwarden Rhaal", winner = "Rook", answers = {Rook = {"bis"}, Nyx = {"bis"}, Mo = {"pass"}}},
+		{30004, "Xn", boss = "The Ashen Colossus", winner = "Gorak", answers = {Gorak = {"bis"}, Tor = {"upgrade"}, Brim = {"offspec"}}},
+		{30007, "Xn", boss = "The Ashen Colossus", winner = "Xn", answers = {Xn = {"upgrade"}, Mia = {"upgrade"}}},
+	},
+	prep = {Rook = "Flask, Food", Mia = "Flask", Hawk = "Flask"}})
+pastNight({team = "Xn raid", zone = "Hyjal Summit", ago = 7, players = HYJAL20, missing = {Arro = true},
+	scale = 0.9, better = {Mia = 0.84, Zed = 0.95, Rook = 0.92},
+	bosses = {
+		{name = "Frostwarden Rhaal", id = 3101, tries = {{241, true}}},
+		{name = "The Ashen Colossus", id = 3102, tries = {{150}, {305, true}}},
+		{name = "Kaz'thul the Corruptor", id = 3103, tries = {{230}, {352, true}}},
+		{name = "Sentinel Thalira", id = 3104, tries = {{120}, {164}, {201}, {188}}},
+	},
+	loot = {
+		{30002, "Xn", boss = "Frostwarden Rhaal", winner = "Lyra", answers = {Lyra = {"bis"}, Ann = {"upgrade"}, Sel = {"upgrade"}}},
+		{30003, "Xn", boss = "The Ashen Colossus", winner = "Ann", answers = {Ann = {"bis"}, Sha = {"offspec"}}},
+		{30007, "Xn", boss = "The Ashen Colossus", winner = "Wil", answers = {Wil = {"bis"}, Mo = {"upgrade"}}},
+		{30005, "Xn", boss = "Kaz'thul the Corruptor", winner = "Mia", answers = {Mia = {"bis"}, Mo = {"bis"}, Xn = {"other", "pvp"}}},
+		{30006, "Xn", boss = "Kaz'thul the Corruptor", winner = "Sel", answers = {Sel = {"offspec"}}},
+	},
+	prep = {Rook = "Flask", Oak = "Flask", Hawk = "Food"}})
+pastNight({team = "Sesori raid 1", zone = "Barrow Deeps", ago = 10,
+	players = {"Xn", "Ann", "Tor", "Mo", "Sha", "Gorak", "Lyra", "Rook", "Vex", "Hawk"},
+	scale = 0.95, better = {Rook = 0.9},
+	bosses = {
+		{name = "Grave Warden", id = 3001, tries = {{188, true}}},
+		{name = "Lady Mournwhisper", id = 3002, tries = {{120}, {244, true}}},
+		{name = "The Hollow King", id = 3003, tries = {{296, true}}},
+	},
+	loot = {
+		{30014, "Xn", boss = "Grave Warden", winner = "Vex", answers = {Vex = {"bis"}, Xn = {"bis"}}},
+		{30013, "Xn", boss = "Lady Mournwhisper", winner = "Ann", answers = {Ann = {"upgrade"}, Lyra = {"upgrade"}}},
+	},
+	prep = {Hawk = "Flask"}})
 
--- [[ sign-ups, a layout, assignments ]]
-X.ImportSignupText([[Xn Duskweaver - Warlock
-Ann Vale - Priest - Healer
-Tor Ironside warrior tank
-Gorak Stonefist warrior tank
-Brim Hammerfall warrior tentative
-Lyra Dawnsong priest
-Sel Brightwater priest
-Fenn Oakheart druid
-Oak Barkhide druid
-Mo Frostwick mage
-Mia Emberlyn mage
-zed arcwright mage late
-Wil Grimsby warlock
-Vex Hollowmere warlock
-Sha Rainwalker shaman
-Tika Tidecaller shaman
-Rook Shadeborn rogue
-Nyx Quillfeather rogue
-Hawk Talonrest hunter
-Arro Swiftwind hunter bench
-Kael Sunstrider mage absent
-Dorn Blackanvil warrior bench]], "Thursday - Hyjal Summit")
-local yes = X.SignupNames({yes = true, maybe = true})
-X.SaveLayout(team, "Thursday groups", X.AutoLayout(yes, team))
+-- [[ lockouts ]] the five with XNRT share theirs (and an alt's)
+for i = 1, 5 do ps[i].saved = {{"Hyjal Summit", 4 * 86400 + 7200, 3, 6}} end
+ps[2].saved[2] = {"Barrow Deeps", 4 * 86400 + 7200, 3, 3}
+xn.env.XNRTDB.chars[full("Xnalt")] = {locks = {{raid = "Onyxia's Lair", ends = X.Now() + 2 * 86400, done = 1, total = 1}}}
+for i = 1, 5 do ps[i].env.RequestRaidInfo() end
+W.advance(15)
 
-local hy = "hyjal-summit"
-X.AddRow(team, hy, X.GENERAL, "Curse of the Elements", 0, {full("Xn")})
-X.AddRow(team, hy, X.GENERAL, "Curse of Recklessness", 0, {full("Vex")})
-X.AddRow(team, hy, X.GENERAL, "Soulstone", 0, {full("Wil")})
-X.AddRow(team, hy, X.GENERAL, "Healthstones", 0, {full("Xn"), full("Wil")})
-X.AddRow(team, hy, X.GENERAL, "Decurse", 0, {full("Mo"), full("Mia"), full("Zed")})
-X.EditAssignment(team, hy, X.GENERAL, function(d) d.note = "Flask + food on every boss. World buffs are not needed." end)
-X.AddRow(team, hy, X.TRASH, "Kill", 8, {"*"})
-X.AddRow(team, hy, X.TRASH, "Sheep / Sap", 5, {full("Mo"), full("Rook")})
-X.AddRow(team, hy, X.TRASH, "Off tank", 7, {full("Tor")})
-local boss4 = "sentinel-thalira"
-X.AddRow(team, hy, boss4, "Main tank", 8, {full("Gorak")})
-X.AddRow(team, hy, boss4, "Off tank (adds)", 7, {full("Tor"), full("Brim")})
-X.AddRow(team, hy, boss4, "Main tank heals", 0, {full("Lyra"), full("Fenn")})
-X.AddRow(team, hy, boss4, "Off tank heals", 0, {full("Ann")})
-X.AddRow(team, hy, boss4, "Raid heals", 0, {full("Sel"), full("Oak"), full("Sha"), full("Tika")})
-X.AddRow(team, hy, boss4, "Interrupts", 0, {full("Rook"), full("Nyx"), full("Gorak")})
-X.AddRow(team, hy, boss4, "Banish the Moonguard", 3, {full("Wil")})
-X.AddRow(team, hy, boss4, "Kite the wisps", 0, {full("Hawk")})
-X.EditAssignment(team, hy, boss4, function(d)
-	d.note = "Tank her facing the trees. At 50% the Moonguard spawns: banish it, everyone else stays on the boss.\nSpread out for Starfall - 10 yards apart."
-end)
-local boss1 = "frostwarden-rhaal"
-X.AddRow(team, hy, boss1, "Main tank", 8, {full("Gorak")})
-X.AddRow(team, hy, boss1, "Raid heals", 0, {full("Ann"), full("Sel"), full("Oak")})
-X.EditAssignment(team, hy, boss1, function(d) d.note = "Frost resistance gear for the tanks." end)
-W.advance(10)
-
--- [[ tonight's raid ]]
+-- [[ tonight ]] everyone enters Hyjal Summit; Xn and Ann each start their own log, Tor does not log
 for _, p in ipairs(ps) do p.instance = {name = "Hyjal Summit", id = 3100, size = 20, map = 3100} p.zone = "Hyjal Summit" end
-ps[12].zone = "Orgrimmar" ps[12].instance = nil -- Hawk is still in town (shows on the summon list)
-for _, p in ipairs(ps) do W.fire(p, "ZONE_CHANGED_NEW_AREA") end
+for _, p in ipairs(ps) do W.fire(p, "ZONE_CHANGED_NEW_AREA") W.fire(p, "PLAYER_ENTERING_WORLD", false, false) end
+W.advance(5)
+X.StartLog()
+X.AssignLog("Xn raid")
+A(ann).StartLog()
+A(ann).AssignLog("Xn raid")
 W.advance(10)
 local function combat(on) for _, p in ipairs(ps) do p.combat = on W.fire(p, on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED") end end
 local function boss(enc, name, kill, seconds)
@@ -204,82 +237,74 @@ local function boss(enc, name, kill, seconds)
 	combat(false)
 	W.advance(5)
 end
-local function loot(who, id) W.fireGroup("CHAT_MSG_LOOT", full(who) .. " receives loot: " .. W.link(id) .. ".", full(who)) end
-W.meter = {sessions = {}}
-W.advance(240)
-ps[6].combat = true W.advance(3) ps[6].combat = false -- the first trash pull
-W.advance(900)
-local function dmg(scale, dur)
-	local rows = {}
-	local base = {Xn = 1040, Vex = 990, Wil = 960, Mo = 1010, Mia = 980, Zed = 940, Rook = 890, Nyx = 860, Hawk = 760, Arro = 740, Gorak = 420, Tor = 450, Brim = 430}
-	for n, v in pairs(base) do
-		local class
-		for _, s in ipairs(SPECS) do if s[1] == n then class = s[2] end end
-		rows[#rows + 1] = {n, class, math.floor(v * scale * (dur or 180)), math.floor(v * scale)}
+-- the loot line every group member sees; master loot puts the epics into Xn's bags first
+local function loot(who, id)
+	for _, n in ipairs(W.members()) do
+		local p = W.players[n]
+		local text = (p.name == full(who)) and ("You receive loot: " .. W.link(id) .. ".") or (full(who) .. " receives loot: " .. W.link(id) .. ".")
+		W.fire(p, "CHAT_MSG_LOOT", text, full(who))
 	end
-	return rows
+	W.give(W.players[full(who)], id)
 end
-W.meter.sessions[1] = {id = 1, name = "Frostwarden Rhaal", dur = 228,
-	[0] = dmg(1, 228), [2] = {{"Ann", "PRIEST", 210000, 920}, {"Lyra", "PRIEST", 198000, 868}, {"Sel", "PRIEST", 176000, 771}, {"Oak", "DRUID", 160000, 701},
-		{"Fenn", "DRUID", 150000, 657}, {"Sha", "SHAMAN", 141000, 618}, {"Tika", "SHAMAN", 133000, 583}},
-	[5] = {{"Rook", "ROGUE", 6}, {"Nyx", "ROGUE", 5}, {"Gorak", "WARRIOR", 3}}, [6] = {{"Mo", "MAGE", 9}, {"Mia", "MAGE", 7}},
-	[8] = {{"Brim", "WARRIOR", 24000}, {"Zed", "MAGE", 9100}, {"Hawk", "HUNTER", 3000}}, [9] = {{"Zed", "MAGE", 1}}}
+-- the game's damage meter for the next fight (Log.lua reads it after the fight)
+W.meter = {sessions = {}}
+local function meter(name, dur, scale, extra)
+	local s = {id = #W.meter.sessions + 1, name = name, dur = dur, [0] = {}, [2] = {}}
+	for n, v in pairs(DPS) do s[0][#s[0] + 1] = {full(n), CLASS[n], math.floor(v * scale * dur), math.floor(v * scale)} end
+	for n, v in pairs(HPS) do s[2][#s[2] + 1] = {full(n), CLASS[n], math.floor(v * scale * dur), math.floor(v * scale)} end
+	for k, v in pairs(extra or {}) do
+		s[k] = {}
+		for _, r in ipairs(v) do s[k][#s[k] + 1] = {full(r[1]), CLASS[r[1]], r[2], 0, r[3]} end
+	end
+	W.meter.sessions[#W.meter.sessions + 1] = s
+end
+W.advance(14 * 60)
+meter("Frostwarden Rhaal", 228, 1, {[5] = {{"Rook", 6}, {"Nyx", 5}, {"Gorak", 3}}, [6] = {{"Mo", 9}, {"Mia", 7}},
+	[8] = {{"Brim", 24000}, {"Zed", 9100}, {"Hawk", 3000}}, [9] = {{"Zed", 1, 190}}})
 boss(3101, "Frostwarden Rhaal", true, 228)
 loot("Wil", 30001) loot("Sel", 30002)
-W.advance(780)
-W.meter.sessions[#W.meter.sessions + 1] = {id = 10, name = "The Ashen Colossus", dur = 142, [0] = dmg(0.8, 142), [2] = W.meter.sessions[1][2],
-	[8] = {{"Brim", "WARRIOR", 41000}, {"Zed", "MAGE", 22000}, {"Rook", "ROGUE", 18000}},
-	[9] = {{"Zed", "MAGE", 1, 0, 38}, {"Rook", "ROGUE", 1, 0, 64}, {"Hawk", "HUNTER", 1, 0, 101}}}
+W.advance(60)
+W.join(full("Arro")) -- Arro arrives late
+W.advance(12 * 60)
+meter("The Ashen Colossus", 142, 0.8, {[8] = {{"Brim", 41000}, {"Zed", 22000}, {"Rook", 18000}},
+	[9] = {{"Zed", 1, 38}, {"Rook", 1, 64}, {"Hawk", 1, 101}}})
 boss(3102, "The Ashen Colossus", false, 142)
-W.advance(200)
-W.meter.sessions[#W.meter.sessions + 1] = {id = 11, name = "The Ashen Colossus", dur = 296, [0] = dmg(0.97, 296), [2] = W.meter.sessions[1][2], [5] = W.meter.sessions[1][5], [9] = {}}
+W.advance(4 * 60)
+meter("The Ashen Colossus", 296, 0.97, {[5] = {{"Rook", 4}, {"Nyx", 4}}})
 boss(3102, "The Ashen Colossus", true, 296)
-loot("Gorak", 30003) loot("Xn", 30007)
-W.advance(900)
-W.meter.sessions[#W.meter.sessions + 1] = {id = 12, name = "Kaz'thul the Corruptor", dur = 331, [0] = dmg(1.03, 331), [2] = W.meter.sessions[1][2], [6] = {{"Ann", "PRIEST", 14}, {"Sel", "PRIEST", 11}}, [9] = {{"Rook", "ROGUE", 1}, {"Brim", "WARRIOR", 1}}}
+loot("Xn", 30003) loot("Xn", 30007)
+W.advance(15 * 60)
+meter("Kaz'thul the Corruptor", 331, 1.03, {[6] = {{"Ann", 14}, {"Sel", 11}}, [9] = {{"Rook", 1, 250}, {"Brim", 1, 301}}})
 boss(3103, "Kaz'thul the Corruptor", true, 331)
-loot("Mia", 30005) loot("Nyx", 30008)
-W.advance(120)
+loot("Xn", 30005) loot("Xn", 30008)
+W.advance(60)
 
--- [[ the older raids' fight reports (trends) and buff checks (preparation) ]]
-local reportN = 0
-local function pastReport(logKey, bossName, t, scale, improving)
-	reportN = reportN + 1
-	local players = {}
-	local base = {Xn = 1040, Vex = 990, Wil = 960, Mo = 1010, Mia = 980, Zed = 940, Rook = 890, Nyx = 860, Hawk = 760, Arro = 740, Gorak = 420, Tor = 450, Brim = 430}
-	for n, v in pairs(base) do
-		local class
-		for _, sp in ipairs(SPECS) do if sp[1] == n then class = sp[2] end end
-		local mult = scale * ((improving[n] and improving[n]) or 1)
-		players[full(n)] = {c = class, d = math.floor(v * mult * 240)}
-	end
-	for _, h in ipairs({{"Ann", 900}, {"Lyra", 860}, {"Sel", 770}, {"Oak", 700}, {"Fenn", 650}, {"Sha", 610}, {"Tika", 580}}) do
-		local class
-		for _, sp in ipairs(SPECS) do if sp[1] == h[1] then class = sp[2] end end
-		players[full(h[1])] = {c = class, h = math.floor(h[2] * scale * 240)}
-	end
-	local key = "rep:" .. logKey:sub(5) .. ":" .. reportN
-	X.EditDoc(team, key, function(d) d.boss = bossName d.dur = 240 d.t = t d.kill = true d.players = players end, true)
-	X.EditDoc(team, logKey, function(l) for _, b in ipairs(l.bosses or {}) do if b.name == bossName then b.reps = b.reps or {} b.reps[#b.reps + 1] = key end end end)
-end
-pastReport("log:demo-onyxia-week0", "Onyxia", t2 + 2400, 0.86, {Mia = 0.74, Zed = 0.9, Rook = 0.86})
-pastReport("log:demo-hyjal-week1", "Frostwarden Rhaal", t1 + 1500, 0.9, {Mia = 0.8, Zed = 0.93, Rook = 0.9})
-pastReport("log:demo-hyjal-week1", "The Ashen Colossus", t1 + 3900, 0.88, {Mia = 0.84, Zed = 0.95, Rook = 0.92})
-pastReport("log:demo-hyjal-week1", "Kaz'thul the Corruptor", t1 + 5600, 0.92, {Mia = 0.88, Zed = 0.97, Rook = 0.95})
-for _, key in ipairs({"log:demo-onyxia-week0", "log:demo-hyjal-week1"}) do
-	X.EditDoc(team, key, function(l)
-		l.prep = {{t = l.started + 300, kind = "buffs", missing = {[full("Rook")] = "Flask, Food", [full("Oak")] = "Flask", [full("Hawk")] = "Flask"}}}
-	end)
-end
+-- [[ handing out loot ]] the tier token: given out, answered, assigned to Mo and traded to him
+local log = X.ActiveLog()
+local function entryOf(id) for _, e in ipairs(log.loot) do if e.item == id then return e end end end
+local token = entryOf(30007)
+local it = X.GiveOut(token, log)
+W.advance(2)
+A(ps[4]).Answer(it.u, "bis")
+A(ps[5]).Answer(it.u, "offspec")
+X.Answer(it.u, "upgrade")
+W.advance(2)
+X.AssignLoot(token, full("Mo"), log)
+W.advance(2)
+W.acceptTrade()
+W.advance(2)
+-- the staff: given out, answers coming in; Tor has not answered yet (his popup is open)
+local staff = entryOf(30005)
+it = X.GiveOut(staff, log)
+W.advance(2)
+A(ps[4]).Answer(it.u, "bis")
+A(ann).Answer(it.u, "offspec")
+A(ps[5]).Answer(it.u, "upgrade")
+X.Answer(it.u, "other", "pvp")
+local staffU = it.u
+W.advance(3)
 
--- [[ lockouts ]] the five with XNRT share theirs (and an alt's)
-for i = 1, 5 do ps[i].saved = {{"Hyjal Summit", 4 * 86400 + 7200, 3, 6}} end
-ps[2].saved[2] = {"Barrow Deeps", 4 * 86400 + 7200, 8, 8}
-xn.env.XNRTDB.chars[full("Xnalt")] = {locks = {{raid = "Onyxia's Lair", ends = X.Now() + 2 * 86400, done = 1, total = 1}}}
-for i = 1, 5 do ps[i].env.RequestRaidInfo() end
-W.advance(15)
-
--- [[ before the next boss ]]
+-- [[ before the next boss ]] buff check and consumables
 local AURAS = {"Well Fed", "Arcane Brilliance", "Prayer of Fortitude", "Gift of the Wild"}
 for i, p in ipairs(ps) do
 	p.auras = {}
@@ -288,56 +313,33 @@ for i, p in ipairs(ps) do
 end
 ps[11].auras = {"Arcane Brilliance"} -- Rook forgot everything
 ps[17].auras = {"Well Fed", "Prayer of Fortitude"}
-xn.bags = {{id = 6265, count = 28}, {id = 13444, count = 6}, {id = 13512, count = 3}, {id = 5512, count = 1}}
+xn.bags = {{id = 6265, count = 28}, {id = 13444, count = 6}, {id = 13512, count = 3}, {id = 5512, count = 1}, {id = 30003, count = 1},
+	{id = 30005, count = 1}, {id = 30008, count = 1}}
 ann.bags = {{id = 13444, count = 9}, {id = 13511, count = 2}, {id = 13446, count = 4}}
 tor.bags = {{id = 13446, count = 10}, {id = 13457, count = 5}, {id = 5634, count = 2}}
-ps[4].bags = {{id = 13444, count = 4}, {id = 13512, count = 1}}
+ps[4].bags = {{id = 13444, count = 4}, {id = 13512, count = 1}, {id = 30007, count = 1}}
 ps[5].bags = {{id = 13444, count = 2}}
 X.BuffCheck()
 X.AskConsumables()
-A(ps[5]).AskSummon(true) -- Sha needs a summon
 W.advance(10)
 
--- a saved split into two 10-player raids (Ann leads raid 2), master loot with example loot rules
-X.SetMember(team, full("Gorak"), {class = "WARRIOR", note = "main tank", role = "tank"})
-X.SetMember(team, full("Tor"), {class = "WARRIOR", note = "off tank", role = "tank"})
-X.SetMember(team, full("Fenn"), {class = "DRUID", role = "healer"})
-X.SetMember(team, full("Oak"), {class = "DRUID", role = "healer"})
-X.SetMember(team, full("Sha"), {class = "SHAMAN", role = "healer"})
-X.SetMember(team, full("Tika"), {class = "SHAMAN", role = "healer"})
-X.SaveSplit(team, full("Ann"))
-W.masterLooter = full("Xn")
-W.lootThreshold = 2
-local rules = X.S().lootRules
+-- [[ layouts ]] "Thursday groups" by class order and a split into two 10-player raids (Ann leads raid 2)
+local names = {}
+for _, s in ipairs(SPECS) do names[#names + 1] = full(s[1]) end
+X.SaveLayout("Thursday groups", X.AutoLayout(names))
+X.SaveSplit(full("Ann"))
+-- loot rules: uncommon to Tika (she disenchants), rare to me, the rest by hand
+local rules = X.LootRules()
 rules.enabled = true
 X.SetLootRule(0, "leave") X.SetLootRule(1, "leave")
 X.SetLootRule(2, "player", full("Tika")) X.SetLootRule(3, "me") X.SetLootRule(4, "leave") X.SetLootRule(5, "leave")
 W.advance(5)
 
--- [[ soft reserves ]] (sent by the raiders to Xn, who records)
-local function reserve(p, ids)
-	local tt = A(p).GetTeam(team.id)
-	for _, id in ipairs(ids) do A(p).ToggleReserve(tt, "hyjal-summit", {id = id, name = W.items[id].name}) W.advance(3) end
-end
-X.ToggleReserve(team, "hyjal-summit", {id = 30009, name = W.items[30009].name})
-X.ToggleReserve(team, "hyjal-summit", {id = 30016, name = W.items[30016].name})
-reserve(ann, {30002, 30016})
-reserve(tor, {30009, 30004})
-reserve(ps[4], {30005, 30002})
-reserve(ps[5], {30017})
-W.advance(10)
--- Ann and Tor pressed "Got it" for the boss up next; Mo has not yet
-local up = X.UpNext(team)
-if up then
-	A(ann).Ack(A(ann).GetTeam(team.id), up.raid, up.boss)
-	A(tor).Ack(A(tor).GetTeam(team.id), up.raid, up.boss)
-	W.advance(5)
-end
-
 -- open the window for the three players you can look through
 for _, p in ipairs({xn, ann, tor}) do
 	p.env.SlashCmdList.XNRT("")
-	A(p).UI.Select("roster")
+	A(p).UI.LootSelect(staffU) -- the Loot tab opens on the staff, with its answers
+	A(p).UI.Select("team")
 end
 W.advance(2)
 DEMO.viewers = {xn = xn, ann = ann, tor = tor}

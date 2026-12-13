@@ -84,7 +84,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; ma
       <span class="label">Look through</span>
       <div class="seg" role="group" aria-label="Whose screen to show">
         <button type="button" id="view-xn" data-viewer="xn" aria-pressed="true">Xn<small>raid leader</small></button>
-        <button type="button" id="view-ann" data-viewer="ann" aria-pressed="false">Ann<small>officer</small></button>
+        <button type="button" id="view-ann" data-viewer="ann" aria-pressed="false">Ann<small>assist</small></button>
         <button type="button" id="view-tor" data-viewer="tor" aria-pressed="false">Tor<small>raider</small></button>
       </div>
       <button type="button" class="plain" id="restart" onclick="location.reload()">Start over</button>
@@ -97,24 +97,25 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; ma
   <div class="notes">
     <section>
       <h2>What you are looking at</h2>
-      <p>This is <b>XNRT's own code</b>, the same Lua files the game loads, running in your browser. Only the world around it is pretend: a 20-player team called Night Shift in the middle of a raid night, three bosses down, with two older raids in its history.</p>
+      <p>This is <b>XNRT's own code</b>, the same Lua files the game loads, running in your browser. Only the world around it is pretend: a 20-player raid in Hyjal Summit, three bosses down. Xn leads and is master looter, Ann is his assist, Tor is a raider.</p>
+      <p>Every player keeps their own raid log on their own computer: Xn logs (team "Xn raid", with two older nights of it and one of "Sesori raid 1"), Ann logs too, Tor does not.</p>
       <p>Players have Forever's first name + surname ("Ann Vale"), the way XNRT sees them in the game.</p>
       <p><b>The players, boss names, loot and numbers are made up.</b> Forever's raid bosses are not public yet, so the boss names are examples. The game's real fonts, icons and tooltips are stand-ins here.</p>
     </section>
     <section>
       <h2>Try this</h2>
       <ul>
-        <li><b>Roster:</b> press "Sort groups by class", or click two players to swap them. Switch the view to the saved layouts, including the split into two raids.</li>
-        <li><b>Tools &gt; Loot rules:</b> what happens to each rarity when you open a corpse.</li>
-        <li><b>Assignments:</b> open Sentinel Thalira, the boss that is up next. Click a players cell to add someone.</li>
-        <li><b>Raid:</b> click a boss with [report] to see the fight report; click a loot line to give it to someone else.</li>
-        <li><b>History:</b> switch to Players for attendance and loot per player.</li>
-        <li>Look through <b>Tor</b>: everything is visible, but nothing can be changed. The reminder at the top right shows his assignments.</li>
+        <li><b>Team:</b> press "Sort by class", or click two players to swap them. "View: the raid now" opens the saved layouts, including the split into two raids. Right-click a player for their role. On the right: Start / Stop / Assign log and the team names.</li>
+        <li><b>Raid:</b> the running log. Click "report" next to a boss for the fight report; "2 reports" has a wipe too.</li>
+        <li><b>Loot:</b> the staff is given out and the answers are coming in (BiS, Upgrade, Offspec, Other "pvp"); the tier token went to Mo and was traded. Press Assign to pick who gets the staff.</li>
+        <li>Look through <b>Tor</b>: his loot popup is open - answer it, then look through Xn to see his answer arrive.</li>
+        <li><b>History:</b> switch to Players for attendance, loot and the damage / healing trend per player.</li>
+        <li><b>Tools:</b> buff check, consumables, pull / break, ground markers, loot rules, lockouts, who has XNRT. <b>Test:</b> "Fake item drop" makes an item to try handing out.</li>
       </ul>
     </section>
     <section>
-      <h2>Roles</h2>
-      <p>Whoever creates a team on the Team tab is its <b>leader</b>. Leaders make others officers or leaders. Everyone else joins as a <b>raider</b> the first time they are in a raid with the leader. Look through Ann and Tor to see the difference.</p>
+      <h2>Who may do what</h2>
+      <p>Giving out and assigning loot, moving players and pull timers are for the game's <b>raid leader and assists</b> (Xn and Ann). Everyone with XNRT gets the loot popup and may keep their own log. Look through Ann and Tor to see the difference.</p>
     </section>
   </div>
 </div>

@@ -334,7 +334,7 @@ function UI.LogView(parent, w, h)
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	end, cols(lw - 8, {{"Time", 0.09}, {"Item", 0.37}, {"Boss", 0.17}, {"Has it", 0.21}, {"Answer", 0.16}}))
+	end, cols(lw - 8, {{"Time", 0.09}, {"Item", 0.32}, {"Boss", 0.22}, {"Has it", 0.21}, {"Answer", 0.16}}))
 	v.loot:SetPoint("TOPLEFT", bw + 10, listTop)
 	-- attendance: four players a row
 	local attTop = listTop - listH - 10
@@ -618,7 +618,7 @@ local function buildHistory(panel)
 			end
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	end, cols(pw - 8, {{"Date", 0.14}, {"Item", 0.40}, {"Answer", 0.18}, {"Raid, boss", 0.28}}))
+	end, cols(pw - 8, {{"Date", 0.10}, {"Item", 0.30}, {"Answer", 0.12}, {"Raid, boss", 0.48}}))
 	p.loot:SetPoint("TOPLEFT", 0, -200)
 end
 

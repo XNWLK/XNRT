@@ -26,9 +26,11 @@
   // [[ start the world ]]
   try {
     run(B.world, '@world.lua');
+    (B.worldParts || []).forEach(function (w) { run(w.src, '@' + w.name); }); // world-*.lua, in name order
     B.files.forEach(function (f) { setString('__src', B.src[f]); run('W.source(' + q(f) + ', __src)', '=src'); });
     run('W.addonFiles({' + B.files.map(q).join(',') + '})', '=files');
     run(B.render, '@render.lua');
+    setString('XNRT_VERSION', B.version || '');
     run(B.demo, '@demo.lua');
   } catch (e) {
     status.textContent = 'The preview could not start: ' + e.message;
@@ -216,14 +218,14 @@
   });
   // open a tab of the window from the page (for links like #raid)
   window.XNRT_TAB = function (tab) { run('DEMO.viewers.' + viewer + '.X.UI.Select(' + q(tab) + ')', '=tab'); step(0.05); };
-  // the address can pick a person and a tab: #raid, #tor-assign, #ann-history; "~report" clicks the first fight report,
+  // the address can pick a person and a tab: #raid, #tor-loot, #ann-history; "~report" clicks the first fight report,
   // "-closed" closes the window (to see the reminder), "-bare" shows only the game screen (for pictures)
   var hash = decodeURIComponent(location.hash.replace(/^#/, '')).split('~');
   var parts = hash[0].split('-');
   parts.forEach(function (p) { if (p === 'xn' || p === 'ann' || p === 'tor') viewer = p; });
   setViewer(viewer);
   parts.forEach(function (p) {
-    if (/^(roster|assign|raid|history|reserves|tools|team)$/.test(p)) window.XNRT_TAB(p);
+    if (/^(team|raid|loot|history|tools|test)$/.test(p)) window.XNRT_TAB(p);
     if (p === 'bare') document.body.classList.add('bare');
     if (p === 'closed') { run('local f = DEMO.viewers.' + viewer + '.env.XNRTFrame if f then f:Hide() end', '=close'); step(0.05); }
   });

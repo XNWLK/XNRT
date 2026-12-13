@@ -1,5 +1,5 @@
 // Builds web/preview-bundle.js for the browser preview: the addon's Lua files (in .toc order), the stand-in world
-// (tools/world.lua + tools/render.lua) and the demo raid (web/demo.lua) as text, plus web/fengari.js (a Lua VM in
+// (tools/world.lua, every tools/world-*.lua, tools/render.lua) and the demo raid (web/demo.lua) as text, plus web/fengari.js (a Lua VM in
 // JavaScript, MIT licence) copied from the Warlock Arcade project next to this one.
 //   node tools/build-preview.js
 const fs = require('fs'), path = require('path');
@@ -12,6 +12,9 @@ const version = (toc.match(/^## Version:\s*(\S+)/m) || [])[1];
 const bundle = {
   version, files, src,
   world: fs.readFileSync(path.join(__dirname, 'world.lua'), 'utf8'),
+  // additions to the stand-in world, one file per area, in name order: run right after world.lua (as tools/test.js does)
+  worldParts: fs.readdirSync(__dirname).filter(f => /^world-.*\.lua$/.test(f)).sort()
+    .map(f => ({ name: f, src: fs.readFileSync(path.join(__dirname, f), 'utf8') })),
   render: fs.readFileSync(path.join(__dirname, 'render.lua'), 'utf8'),
   demo: fs.readFileSync(path.join(WEB, 'demo.lua'), 'utf8'),
 };
@@ -35,5 +38,5 @@ const fengari = path.join(ROOT, '..', 'forever-warlock-arcade', 'web', 'fengari.
 // the replacement character U+FFFD inside fengari's strings is written as the escape � (same meaning; the page
 // publisher refuses the raw character)
 if (fs.existsSync(fengari)) fs.writeFileSync(path.join(WEB, 'fengari.js'), fs.readFileSync(fengari, 'utf8').replace(/�/g, '\\uFFFD'));
-console.log('web/preview-bundle.js: ' + files.length + ' addon files, ' + Math.round(out.length / 1024) + ' KB' +
+console.log('web/preview-bundle.js: ' + files.length + ' addon files, ' + bundle.worldParts.length + ' world additions, ' + Math.round(out.length / 1024) + ' KB' +
   (fs.existsSync(path.join(WEB, 'fengari.js')) ? '; web/fengari.js present' : '; web/fengari.js MISSING'));

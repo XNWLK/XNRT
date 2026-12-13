@@ -110,7 +110,7 @@ local function build(p)
 		row:SetSelected((S.selE and r.e == S.selE) or (S.selU ~= nil and r.u == S.selU))
 		row:SetScript("OnClick", function() pick(r) end)
 		itemTip(row, function() return v.link end)
-	end, {{"Item", 230}, {"Boss", 100}, {"Looted by", 96}, {"Status", 90}})
+	end, {{"Item", 200}, {"Boss", 100}, {"Looted by", 96}, {"Status", 120}})
 	S.list:SetPoint("TOPLEFT", 0, -46)
 
 	-- the picked item
@@ -134,7 +134,8 @@ local function build(p)
 		local r = selected()
 		if r then X.GiveOut(r.e or r.it, r.log) end
 	end)
-	S.give:SetPoint("TOPLEFT", 8, -52)
+	-- below the two lines the "looted by ... given out by ..." line can take
+	S.give:SetPoint("TOPLEFT", 8, -58)
 	K.Tooltip(S.give, "Give out", "Sends a popup with this item to everyone in the group who has XNRT. Raid leader or assist only.")
 	S.assign = K.Button(d, "Assign", 70, 22, function(self)
 		local r = selected()
@@ -155,7 +156,7 @@ local function build(p)
 	S.mine:SetPoint("LEFT", S.trade, "RIGHT", 4, 0)
 	K.Tooltip(S.mine, "My answer", "Opens the popup again to change your answer (until the item is assigned).")
 	S.state = K.Label(d, "", "GameFontHighlightSmall")
-	S.state:SetPoint("TOPLEFT", 8, -82)
+	S.state:SetPoint("TOPLEFT", 8, -86)
 	S.state:SetWidth(334)
 
 	S.answers = K.List(d, 334, 300, 18, function(row, a)
