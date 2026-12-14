@@ -181,6 +181,87 @@ function X.Answer(u, c, x)
 	return true
 end
 
+-- [[ saying the winner in chat ]] (setting announceAssign) only the player who pressed Assign sends one line to the
+-- group (RAID in a raid, PARTY in a party - never SAY / YELL / guild): "[Item] has been assigned to Ann Lee for BiS".
+-- When the game blocks addon chat (C_ChatInfo.InChatMessagingLockdown: boss fights, maybe more), the lines wait and go
+-- out in order when it allows again (after combat / a boss / every few seconds), 0.3 s apart; after 15 minutes a
+-- waiting line is dropped, and so are all of them when I leave the group.
+local SAY_KEEP, SAY_GAP, SAY_TICK = 15 * 60, 0.3, 3
+local sayQueue = {} -- {text, t}
+local sayWaiting, sayNextAt, sayTicker = false, 0, nil
+local function chatBlocked()
+	if not C_ChatInfo.InChatMessagingLockdown then return false end
+	return X.Plain(X.Try(C_ChatInfo.InChatMessagingLockdown)) == true
+end
+local function sayPump()
+	if sayWaiting then return end
+	local now = GetTime()
+	while sayQueue[1] and now - sayQueue[1].t > SAY_KEEP do table.remove(sayQueue, 1) end
+	local channel = IsInRaid() and "RAID" or (IsInGroup() and "PARTY") or nil
+	if not channel then sayQueue = {} end
+	if #sayQueue == 0 then
+		if sayTicker then sayTicker:Cancel() sayTicker = nil end
+		return
+	end
+	if chatBlocked() then
+		if not sayTicker then sayTicker = C_Timer.NewTicker(SAY_TICK, function() X.Try(sayPump) end) end
+		return
+	end
+	if now < sayNextAt then
+		sayWaiting = true
+		X.After(sayNextAt - now, function() sayWaiting = false sayPump() end)
+		return
+	end
+	local line = table.remove(sayQueue, 1)
+	sayNextAt = now + SAY_GAP
+	X.Try(C_ChatInfo.SendChatMessage, line.text, channel)
+	if #sayQueue > 0 then
+		sayWaiting = true
+		X.After(SAY_GAP, function() sayWaiting = false sayPump() end)
+	elseif sayTicker then
+		sayTicker:Cancel()
+		sayTicker = nil
+	end
+end
+X.On("PLAYER_REGEN_ENABLED", function() if #sayQueue > 0 then X.After(1, sayPump) end end)
+X.On("ENCOUNTER_END", function() if #sayQueue > 0 then X.After(2, sayPump) end end)
+-- the item for chat: its link (from the loot message, else the game's); a test item (its link may be one XNRT built,
+-- which the game would refuse) or an item without a usable link as plain text
+local function chatItem(it)
+	local name = (type(it.n) == "string" and it.n ~= "" and it.n) or ("item " .. tostring(it.i or "?"))
+	if it.test then return "[" .. name .. "] (test item)" end
+	local function good(l)
+		return type(l) == "string" and l:match("^|c[^|]+|Hitem:[^|]+|h%[[^|%]]+%]|h|r$") ~= nil
+	end
+	if good(it.l) then return it.l end
+	if it.i then
+		local _, l = X.Try(C_Item.GetItemInfo, it.i)
+		l = X.Plain(l)
+		if good(l) then return l end
+	end
+	return "[" .. name .. "]"
+end
+-- the line for an assigned item: "for BiS" / "for Upgrade" / "for Offspec" / "for <the Other text>"; nothing after a
+-- pass or no answer
+function X.AssignChatText(it)
+	local text = chatItem(it) .. " has been assigned to " .. X.Short(it.w)
+	local a = it.a and it.a[it.w]
+	local reason
+	if a and a.c == "other" and type(a.x) == "string" then
+		reason = X.Trim((a.x:gsub("[%c|]", " ")))
+		reason = reason:gsub("^[Ff][Oo][Rr]%s+", "") -- typed "for my alt": not "for for my alt"
+		if reason == "" then reason = nil end
+	elseif a and a.c ~= "pass" then
+		reason = X.CHOICE_NAMES[a.c]
+	end
+	return reason and (text .. " for " .. reason) or (text .. ".")
+end
+local function sayAssigned(it)
+	if not X.S().announceAssign or not IsInGroup() then return end
+	sayQueue[#sayQueue + 1] = {text = X.AssignChatText(it), t = GetTime()}
+	sayPump()
+end
+
 -- [[ assign ]] the item goes to player w
 local applyWinner, wantTrade -- below
 function X.AssignLoot(e, w, log)
@@ -194,6 +275,7 @@ function X.AssignLoot(e, w, log)
 	applyWinner(it)
 	X.Send(wire(it, "AS"), nil, 1)
 	X.Print(X.ItemText({name = it.n, q = it.q}) .. " assigned to " .. X.ColorName(w, X.ClassOf(w)))
+	X.Try(sayAssigned, it)
 	wantTrade(it, false)
 	changed()
 	return it

@@ -137,6 +137,11 @@ local function build(p)
 	end, {{"Item", 200}, {"Boss", 100}, {"Looted by", 96}, {"Status", 120}})
 	S.list:SetPoint("TOPLEFT", 0, -46)
 
+	-- above the picked item (the strip between the top and the item panel, x 530 to 880)
+	S.say = K.Check(p, "Say assigned loot in raid chat", function(v) X.S().announceAssign = v end)
+	S.say:SetPoint("TOPLEFT", 530, -2)
+	K.Tooltip(S.say, "Say assigned loot in raid chat", "When you press Assign, one line goes to raid chat (party chat in a party): \"[Item] has been assigned to Name for BiS\" - the button they pressed, or their Other text. Only you send it. If the game blocks addon chat (boss fights), the line is sent when it allows again.")
+
 	-- the picked item
 	local d = K.Panel(p, 350, 490)
 	d:SetPoint("TOPLEFT", 530, -26)
@@ -205,6 +210,7 @@ end
 local function refresh(p)
 	local rows, log = X.LootRows()
 	S.rows = rows
+	S.say:SetChecked(X.S().announceAssign and true or false)
 	if X.ActiveLog() then
 		S.title:SetText("Loot of the running log: " .. X.LogTitle(log))
 	elseif log then
