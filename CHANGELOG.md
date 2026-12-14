@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## v0.3.3
 
 - Assign now says it in raid chat (party chat in a party), sent once by whoever pressed Assign: "[Item] has been assigned to Name for BiS" (Upgrade, Offspec or their Other text; nothing after the name if they passed or did not answer). If the game blocks addon chat, the line goes out when it allows again. Checkbox "Say assigned loot in raid chat" in the Loot tab, on by default.
 
