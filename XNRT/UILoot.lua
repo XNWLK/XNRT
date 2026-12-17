@@ -4,7 +4,8 @@
 -- "Trade" (try the trade with the winner again). Everyone: "My answer" opens the popup again to change the answer;
 -- "Remove" takes the item off my own list (Loot.lua X.RemoveLoot; an open item I gave out closes the raid's popups).
 -- The popup is its own window: one row per item given out, BiS / Upgrade / Offspec / Other (needs a text); closing a
--- row (X) or "Pass all" counts as pass.
+-- row (X) or "Pass all" counts as pass. It hangs by its top edge (top middle; drag moves it, right-click on the title
+-- puts it back) and its buttons take no clicks for half a second after it shows or its rows change.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
 local S = {} -- the tab's state: panel parts, selection (selE = log entry, selU = item id)
@@ -270,9 +271,66 @@ function UI.LootSelectEntry(e) S.selE, S.selU = e, e and e.u UI.Refresh(true) en
 function UI.LootSelected() local r = selected() return r and X.LootView(r) or nil end
 
 -- [[ the popup ]]
+-- It hangs by its top edge (top middle of the screen, or where it was dragged to), so new rows only grow it downward
+-- and nothing moves under the mouse. For GUARD seconds after it shows and after its rows change, the answer buttons
+-- and "Pass all" take no clicks: a click meant for the old row cannot hit a new item or "Pass all".
 local MAX_ROWS = 5
 local ROW_H = 64
+local TOP_Y = -30 -- the default spot: top middle, this far below the top of the screen
+local GUARD = 0.5
 local popup
+local guardGen = 0 -- each guard gets a number; only the newest one's timer gives the buttons back
+
+-- the answer buttons of every row and "Pass all" on or off; Other also needs a text
+local function setAnswerButtons(on)
+	popup.guard = not on
+	popup.passAll:SetEnabled(on)
+	for _, row in ipairs(popup.rows) do
+		row.bis:SetEnabled(on)
+		row.upgrade:SetEnabled(on)
+		row.offspec:SetEnabled(on)
+		row.close:SetEnabled(on)
+		row.other:SetEnabled(on and X.Trim(row.text:GetText() or "") ~= "")
+	end
+end
+local function guardPopup()
+	guardGen = guardGen + 1
+	local g = guardGen
+	setAnswerButtons(false)
+	C_Timer.After(GUARD, function() if g == guardGen then setAnswerButtons(true) end end)
+end
+
+-- the saved spot {left, top} is in UIParent units (the popup's own scale may differ)
+local function popupScale()
+	local ui = UIParent:GetEffectiveScale()
+	return (ui and ui > 0) and (popup:GetEffectiveScale() / ui) or 1
+end
+local function placePopup()
+	popup:ClearAllPoints()
+	local pos = X.S().lootPopupPos
+	if type(pos) == "table" and tonumber(pos[1]) and tonumber(pos[2]) then
+		local s = popupScale()
+		popup:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos[1] / s, pos[2] / s)
+	else
+		popup:SetPoint("TOP", UIParent, "TOP", 0, TOP_Y)
+	end
+end
+-- after a drag the client anchors the window its own way (often by its CENTER): hang it by its top-left corner again
+local function dropPopup()
+	popup:StopMovingOrSizing()
+	local left, top = popup:GetLeft(), popup:GetTop()
+	if left and top then
+		local s = popupScale()
+		X.S().lootPopupPos = {math.floor(left * s + 0.5), math.floor(top * s + 0.5)}
+	end
+	placePopup()
+end
+local function resetPopup()
+	X.S().lootPopupPos = nil
+	placePopup()
+end
+UI.ResetLootPopupPos = resetPopup
+
 local function popupRow(i)
 	local row = K.Panel(popup, 470, ROW_H - 4)
 	row:SetPoint("TOPLEFT", 6, -30 - (i - 1) * ROW_H)
@@ -289,7 +347,7 @@ local function popupRow(i)
 	row.from = K.Label(row, "", "GameFontDisableSmall")
 	row.from:SetPoint("TOPLEFT", 48, -21)
 	row.from:SetWidth(380)
-	local function answer(c, x) if row.u then X.Answer(row.u, c, x) end end
+	local function answer(c, x) if row.u and not popup.guard then X.Answer(row.u, c, x) end end
 	row.close = K.Button(row, "X", 22, 20, function() answer("pass") end)
 	row.close:SetPoint("TOPRIGHT", -4, -4)
 	K.Tooltip(row.close, "Close", "Closing counts as pass.")
@@ -307,26 +365,40 @@ local function popupRow(i)
 	row.other:SetEnabled(false)
 	K.Tooltip(row.other, "Other", "Type something into the box first (for example \"pvp\").")
 	-- Other stays greyed out until something is typed
-	row.text:SetScript("OnTextChanged", function(self) row.other:SetEnabled(X.Trim(self:GetText() or "") ~= "") end)
+	row.text:SetScript("OnTextChanged", function(self) row.other:SetEnabled(not popup.guard and X.Trim(self:GetText() or "") ~= "") end)
 	row.text:SetScript("OnEnterPressed", function(self)
 		self:ClearFocus()
-		if X.Trim(self:GetText() or "") ~= "" then answer("other", self:GetText()) end
+		-- a key, not a click: no guard (the box empties when its row gets another item)
+		if row.u and X.Trim(self:GetText() or "") ~= "" then X.Answer(row.u, "other", self:GetText()) end
 	end)
 	return row
 end
 local function buildPopup()
 	popup = K.Panel(UIParent, 482, 100, K.colors.bg)
 	popup:SetFrameStrata("DIALOG")
-	popup:SetPoint("TOP", 0, -140)
 	popup:EnableMouse(true)
 	popup:SetMovable(true)
 	popup:SetClampedToScreen(true)
 	popup:RegisterForDrag("LeftButton")
-	popup:SetScript("OnDragStart", popup.StartMoving)
-	popup:SetScript("OnDragStop", popup.StopMovingOrSizing)
+	popup:SetScript("OnDragStart", function() popup:StartMoving() end)
+	popup:SetScript("OnDragStop", dropPopup)
+	popup.rows = {}
+	placePopup()
+	-- the title bar: drag to move, right-click puts it back to the top middle
+	popup.bar = CreateFrame("Frame", nil, popup)
+	popup.bar:SetPoint("TOPLEFT", 0, 0)
+	popup.bar:SetPoint("TOPRIGHT", -92, 0)
+	popup.bar:SetHeight(28)
+	popup.bar:EnableMouse(true)
+	popup.bar:RegisterForDrag("LeftButton")
+	popup.bar:SetScript("OnDragStart", function() popup:StartMoving() end)
+	popup.bar:SetScript("OnDragStop", dropPopup)
+	popup.bar:SetScript("OnMouseUp", function(_, button) if button == "RightButton" then resetPopup() end end)
+	K.Tooltip(popup.bar, "Loot popup", "Drag to move it. Right-click: back to the top middle.")
 	popup.title = K.Label(popup, "|cff8f6cffXNRT|r  Loot is given out - what is it for you?", "GameFontNormal")
 	popup.title:SetPoint("TOPLEFT", 10, -9)
 	popup.passAll = K.Button(popup, "Pass all", 80, 20, function()
+		if popup.guard then return end
 		-- the rows fill up again with every answer: take the items first
 		local shown = {}
 		for _, row in ipairs(popup.rows) do
@@ -337,7 +409,6 @@ local function buildPopup()
 	popup.passAll:SetPoint("TOPRIGHT", -6, -5)
 	K.Tooltip(popup.passAll, "Pass all", "Passes on every item shown here.")
 	popup.more = K.Label(popup, "", "GameFontDisableSmall")
-	popup.rows = {}
 	UI.lootPopup = popup
 end
 local function refreshPopup()
@@ -352,10 +423,14 @@ local function refreshPopup()
 		return
 	end
 	if not popup then buildPopup() end
+	-- just shown, or a row shows another item (or a row came or went): guard the buttons
+	local changed = not popup:IsShown()
 	local shown = math.min(#queue, MAX_ROWS)
 	for i = 1, MAX_ROWS do
 		local u = queue[i]
 		local row = popup.rows[i]
+		local before = row and row:IsShown() and row.u or nil
+		if before ~= u then changed = true end
 		if u then
 			if not row then row = popupRow(i) popup.rows[i] = row end
 			local it = X.lootSession[u]
@@ -377,6 +452,7 @@ local function refreshPopup()
 	popup.more:SetText(more > 0 and (more .. " more item" .. (more > 1 and "s" or "") .. " waiting - they show when you answer these") or "")
 	popup:SetHeight(34 + shown * ROW_H + (more > 0 and 16 or 0))
 	popup:Show()
+	if changed then guardPopup() end
 end
 UI.RefreshLootPopup = refreshPopup
 X.On("XNRT_LOOT_POPUP", refreshPopup)

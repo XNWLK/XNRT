@@ -247,12 +247,13 @@ T.scene("log: assign a team, attendance with minutes, bosses and loot", function
 	T.check("counts for the boss", log.loot[1].boss, "Rage Winterchill")
 	T.loot("Xn Xn", 30000)
 	W.advance(2)
-	T.check("same item again within a minute is one entry", #log.loot, 2)
+	T.check("the same item again is its own entry (two drops = two entries)", #log.loot, 3)
+	T.check("loot of Xn: both robes", #X.LootOf(nil, "Xn Xn"), 2)
 	-- after the log stopped nothing more is added
 	X.StopLog()
 	T.loot("Xn Xn", 30002)
 	W.advance(2)
-	T.check("nothing after stop", #log.loot, 2)
+	T.check("nothing after stop", #log.loot, 3)
 	-- history numbers
 	local att, raids, kills = X.Attendance("Xn raid", "Ann Lee")
 	T.check("Ann attended 1 of 1", att .. "/" .. raids, "1/1")

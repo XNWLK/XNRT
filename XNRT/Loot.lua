@@ -501,19 +501,37 @@ end
 -- what is in my side of the trade when I accept it (changing the items takes the accept back)
 local function snapshotTrade(playerAccepted)
 	if not trade or X.Plain(playerAccepted) ~= 1 then return end
+	-- [id] = how many copies (two of the same item can go to one winner in one trade)
 	trade.inTrade = {}
 	for s = 1, 6 do
 		local link = X.Plain(X.Try(GetTradePlayerItemLink, s))
 		local id = link and tonumber(link:match("item:(%d+)"))
-		if id then trade.inTrade[id] = true end
+		if id then trade.inTrade[id] = (trade.inTrade[id] or 0) + 1 end
+	end
+end
+-- marks the placed items as traded, at most `left[id]` copies of each item (nil = no limit for that item)
+local function markPlaced(t, left)
+	for _, u in ipairs(t.placed) do
+		local it = X.lootSession[u]
+		if it then
+			local n = left[it.i]
+			if n == nil or n > 0 then
+				if n then left[it.i] = n - 1 end
+				markTraded(u)
+			end
+		end
 	end
 end
 local function tradeDone()
 	if not trade then return end
-	for _, u in ipairs(trade.placed) do
-		local it = X.lootSession[u]
-		if it and (not trade.inTrade or trade.inTrade[it.i]) then markTraded(u) end
+	local left = {}
+	if trade.inTrade then
+		for _, u in ipairs(trade.placed) do
+			local it = X.lootSession[u]
+			if it then left[it.i] = trade.inTrade[it.i] or 0 end
+		end
 	end
+	markPlaced(trade, left)
 	trade.finished = true
 end
 
@@ -533,11 +551,18 @@ X.On("TRADE_CLOSED", function()
 	-- the "trade complete" message comes after this; if it cannot be read, the bags tell
 	X.After(1.5, function()
 		if not t.finished then
+			-- as many copies as left my bags (and were in the window when I accepted)
+			local left = {}
 			for _, u in ipairs(t.placed) do
 				local it = X.lootSession[u]
 				local before = it and t.before[it.i]
-				if before and (X.Try(C_Item.GetItemCount, it.i) or 0) < before and (not t.inTrade or t.inTrade[it.i]) then markTraded(u) end
+				if it and left[it.i] == nil then
+					local gone = before and math.max(0, before - (X.Try(C_Item.GetItemCount, it.i) or 0)) or 0
+					if t.inTrade then gone = math.min(gone, t.inTrade[it.i] or 0) end
+					left[it.i] = gone
+				end
 			end
+			markPlaced(t, left)
 		end
 		if trade == t then trade = nil end
 	end)
@@ -659,14 +684,19 @@ end
 function X.LootRows()
 	local log = X.ActiveLog() or X.Logs()[1]
 	local rows, seen = {}, {}
-	for _, e in ipairs(log and log.loot or {}) do
-		rows[#rows + 1] = {e = e, log = log, it = e.u and X.lootSession[e.u] or nil, u = e.u, t = e.t or 0}
+	for i, e in ipairs(log and log.loot or {}) do
+		rows[#rows + 1] = {e = e, log = log, it = e.u and X.lootSession[e.u] or nil, u = e.u, t = e.t or 0, pos = i}
 		if e.u then seen[e.u] = true end
 	end
 	for u, it in pairs(X.lootSession) do
-		if not seen[u] then rows[#rows + 1] = {it = it, u = u, t = it.t or 0} end
+		if not seen[u] then rows[#rows + 1] = {it = it, u = u, t = it.t or 0, pos = 0} end
 	end
-	table.sort(rows, function(a, b) if a.t ~= b.t then return a.t > b.t end return tostring(a.u) > tostring(b.u) end)
+	-- newest first; the copies of one "[Item]x2" line (same time) keep their log order, whatever is done with them
+	table.sort(rows, function(a, b)
+		if a.t ~= b.t then return a.t > b.t end
+		if a.pos ~= b.pos then return a.pos > b.pos end
+		return tostring(a.u) > tostring(b.u)
+	end)
 	return rows, log
 end
 -- one view of a row: {u, id, name, q, link, who, boss, winner, answers, out, traded, test, manual}

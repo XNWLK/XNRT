@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- Loot popup: now at the top middle of the screen and held by its top edge, so new items only add rows below and nothing moves under the mouse. Drag the title to move it (the spot is remembered), right-click the title to put it back. For half a second after it shows or its items change, its buttons (and "Pass all") take no clicks, so a click meant for something else cannot land on a new item or on "Pass all".
+- Two of the same item are two loot entries (also "[Item]x2"), each given out, assigned, traded and removed on its own. Before, the same item for the same player within a minute counted once.
+
 ## v0.3.3
 
 - Assign now says it in raid chat (party chat in a party), sent once by whoever pressed Assign: "[Item] has been assigned to Name for BiS" (Upgrade, Offspec or their Other text; nothing after the name if they passed or did not answer). If the game blocks addon chat, the line goes out when it allows again. Checkbox "Say assigned loot in raid chat" in the Loot tab, on by default.

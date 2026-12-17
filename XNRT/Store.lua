@@ -10,6 +10,7 @@ local DEFAULTS = {
 	lootQuality = 4,          -- loot of this quality and better goes into a running log (4 = epic)
 	buffCheckOnReady = true,  -- raid leader / assist: run the buff check on every ready check
 	announceAssign = true,    -- Assign says "[Item] has been assigned to Name for BiS" in raid / party chat
+	lootPopupPos = nil,       -- the loot popup's top-left corner {left, top} after a drag (UIParent units); nil = top middle
 	markOrder = {8, 7, 6, 5, 4, 3, 2, 1},
 	markModifier = "NONE",    -- NONE (key binding only), ALT, CTRL, SHIFT
 	shareLockouts = true,     -- send my characters' raid lockouts to the group

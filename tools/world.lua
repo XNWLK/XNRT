@@ -519,6 +519,7 @@ function W.newPlayer(name, class, opts)
 	local X = {}
 	p.X = X
 	if opts.noAddon then return p end
+	if opts.db then env.XNRTDB = opts.db end -- W.reload (tools/world-frames.lua): the saved data stays
 	for _, file in ipairs(ADDON_FILES) do
 		local fn, e = load(SOURCES[file], "@" .. file, "t", env)
 		if not fn then err(p, e) else

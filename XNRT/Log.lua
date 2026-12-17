@@ -303,6 +303,7 @@ end
 X.On("PLAYER_REGEN_ENABLED", function() if reportWaiting then X.After(2, doReadReport) end end)
 
 -- [[ loot ]] "Name receives loot: [Item]." - master loot, free for all and won rolls all end in this message
+local MAX_COPIES = 10 -- "[Item]x25" of an epic is no real drop: at most this many entries from one line
 local patterns
 local function buildPatterns()
 	patterns = {}
@@ -370,12 +371,12 @@ X.On("CHAT_MSG_LOOT", function(text)
 	if not who then return end
 	local id, name, q = X.ItemFromLink(link)
 	if not id or (q or 0) < (X.S().lootQuality or 4) then return end
-	-- the same item for the same player within a minute is one entry
+	-- every loot line is a real item (each log is local since 0.3): two identical drops are two entries, and a line
+	-- with a count ("[Item]x2") is that many entries, so each copy can be given out, assigned, traded or removed alone
 	local now = X.Now()
-	for _, e in ipairs(log.loot or {}) do
-		if e.who == who and e.item == id and math.abs(now - (e.t or 0)) < 60 then return end
+	for _ = 1, math.max(1, math.min(count or 1, MAX_COPIES)) do
+		X.AddLoot(log, {item = id, name = name, q = q, link = link, who = who, t = now})
 	end
-	X.AddLoot(log, {item = id, name = name, q = q, link = link, who = who, n = count > 1 and count or nil})
 end)
 
 -- [[ history numbers ]] over the logs of a team (nil = every log)
