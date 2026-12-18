@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## v0.3.5
 
 - Account sync for everyone: each release now has a second download, `XNRT-Sync-x.y.z.zip`, a small Windows program (needs Node.js) that joins the raid logs, team names and lockouts of all WoW accounts on one PC. If the game is not in the usual folder, it asks once where it is.
 
