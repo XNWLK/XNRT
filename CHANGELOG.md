@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## v0.3.4
 
 - Loot popup: now at the top middle of the screen and held by its top edge, so new items only add rows below and nothing moves under the mouse. Drag the title to move it (the spot is remembered), right-click the title to put it back. For half a second after it shows or its items change, its buttons (and "Pass all") take no clicks, so a click meant for something else cannot land on a new item or on "Pass all".
 - Two of the same item are two loot entries (also "[Item]x2"), each given out, assigned, traded and removed on its own. Before, the same item for the same player within a minute counted once.
