@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released yet
+
+- Account sync for everyone: each release now has a second download, `XNRT-Sync-x.y.z.zip`, a small Windows program (needs Node.js) that joins the raid logs, team names and lockouts of all WoW accounts on one PC. If the game is not in the usual folder, it asks once where it is.
+
 ## v0.3.4
 
 - Loot popup: now at the top middle of the screen and held by its top edge, so new items only add rows below and nothing moves under the mouse. Drag the title to move it (the spot is remembered), right-click the title to put it back. For half a second after it shows or its items change, its buttons (and "Pass all") take no clicks, so a click meant for something else cannot land on a new item or on "Pass all".

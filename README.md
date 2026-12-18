@@ -54,6 +54,13 @@ over.
 
 Unzip the release's `XNRT-x.y.z.zip` into `World of Warcraft\_forever_\Interface\AddOns` and restart the game.
 
+## Several WoW accounts
+
+`XNRT-Sync-x.y.z.zip` on the [releases page](https://github.com/XNWLK/XNRT/releases) is a small Windows program
+(needs [Node.js](https://nodejs.org), the LTS version) that joins the raid logs, team names and lockouts of all WoW
+accounts on one PC. Unzip it anywhere, close the game and double-click `Sync accounts.cmd`. It makes a backup first; a
+deleted log stays deleted.
+
 ## More from Xn
 
 - [Xn's Forever Warlock Sim](https://xnwlk.github.io/WarlockSIM/) - the Warlock DPS simulator for WoW: Forever
