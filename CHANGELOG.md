@@ -1,8 +1,8 @@
 # Changelog
 
-## Not released yet
+## v0.3.6
 
-- Loot: only the raid leader (on WoW: Forever also the master looter) can give out, assign and close items for the raid now. New tick box in the Loot tab, "Assists can give out and assign", lets the raid's assists do it too. Off by default; only the raid leader can change it, and everyone with XNRT in the raid follows the leader's choice (also after a /reload or joining late).
+- Loot: only the raid leader (on WoW: Forever that is also the master looter) can give out, assign and close items for the raid now. New tick box in the Loot tab, "Assists can give out and assign", lets the raid's assists do it too. Off by default; only the raid leader can change it, and everyone with XNRT in the raid follows the leader's choice (also after a /reload or joining late).
 - Loot tab: "Give out all" gives out every item in the list that is not given out or assigned yet, all at once.
 - Loot popup: "Pass all" now asks "Are you sure?" first (Yes / No).
 - Loot tab: "Hide assigned" tick box hides the items that already have a winner, so a long list stays short (remembered).
