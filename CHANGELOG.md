@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## v0.3.7
 
 - Loot popup: new tick box in the Loot tab, "Only show loot I can use" (on by default). An item your character cannot use opens no popup: armor types your class cannot wear (cloth for everyone; leather for rogues, druids, hunters, shamans, warriors, paladins; mail for warriors and paladins, hunters and shamans from level 40; plate for warriors and paladins from level 40), weapons your class cannot learn, shields, librams / idols / totems of other classes, and tokens or set items whose tooltip names other classes. XNRT passes on it for you with the note "can't use", so the giver sees why. "My answer" still opens the popup for any item; items the game cannot tell about always show.
 - Test tab: two more fake drops (a warrior plate helm, a mage cloth crown) to try it.

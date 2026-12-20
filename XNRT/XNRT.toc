@@ -2,7 +2,7 @@
 ## Title: XNRT
 ## Notes: Raid leading: sorted raid groups, raid logs (bosses, loot, attendance, duration) with the combat log for Warcraft Logs, loot handed out with a BiS / upgrade / offspec popup, history. Type /xnrt
 ## Author: Xn
-## Version: 0.3.6
+## Version: 0.3.7
 ## SavedVariables: XNRTDB
 ## IconTexture: Interface\Icons\Achievement_Boss_Onyxia
 
