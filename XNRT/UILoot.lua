@@ -1,11 +1,14 @@
 -- The Loot tab and the loot popup.
 -- Loot tab: the loot of the running log (else the newest log) and every item given out in this session; pick one to
--- see who answered what. Raid leader / assist: "Give out" (popup to everyone with XNRT), "Assign" (pick a player),
--- "Trade" (try the trade with the winner again). Everyone: "My answer" opens the popup again to change the answer;
--- "Remove" takes the item off my own list (Loot.lua X.RemoveLoot; an open item I gave out closes the raid's popups).
+-- see who answered what. Raid leader / master looter (assists too when the raid leader ticks "Assists can give out and
+-- assign", Loot.lua X.CanGiveLoot): "Give out" (popup to everyone with XNRT), "Give out all" (every item not given
+-- out or assigned yet, at once), "Assign" (pick a player), "Trade" (try the trade with the winner again). Everyone: "My
+-- answer" opens the popup again to change the answer; "Remove" takes the item off my own list (Loot.lua X.RemoveLoot;
+-- an open item I gave out closes the raid's popups); "Hide assigned" hides the rows with a winner (saved).
 -- The popup is its own window: one row per item given out, BiS / Upgrade / Offspec / Other (needs a text); closing a
--- row (X) or "Pass all" counts as pass. It hangs by its top edge (top middle; drag moves it, right-click on the title
--- puts it back) and its buttons take no clicks for half a second after it shows or its rows change.
+-- row (X) or "Pass all" (asks "Are you sure?" first) counts as pass. It hangs by its top edge (top middle; drag moves
+-- it, right-click on the title puts it back) and its buttons take no clicks for half a second after it shows or its
+-- rows change.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
 local S = {} -- the tab's state: panel parts, selection (selE = log entry, selU = item id)
@@ -36,6 +39,23 @@ end
 local function who(name)
 	if not name then return "" end
 	return X.ColorName(name, X.ClassOf(name))
+end
+-- a tooltip made when the mouse comes (fn returns title, text); shows on a greyed-out button too, to say why
+local function liveTip(frame, fn)
+	frame:SetMotionScriptsWhileDisabled(true)
+	frame:SetScript("OnEnter", function(self)
+		local title, text = fn(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(title)
+		if text then GameTooltip:AddLine(text, 1, 1, 1, true) end
+		GameTooltip:Show()
+	end)
+	frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+-- " Only the raid leader or the master looter." - red when I may not
+local function giversLine()
+	local text = " Only " .. X.LootGiversText() .. "."
+	return X.CanGiveLoot() and text or ("|cffff7777" .. text .. "|r")
 end
 -- answers of an item, best first: {{name, c, x}}
 local function sortedAnswers(answers)
@@ -129,14 +149,14 @@ local function build(p)
 	add:SetPoint("TOPLEFT", 420, -2)
 	K.Tooltip(add, "Add item", "An item that was not picked up by the log: shift-click it into the box or type it.")
 
-	S.list = K.List(p, 520, 470, 20, function(row, r)
+	S.list = K.List(p, 520, 446, 20, function(row, r)
 		local v = X.LootView(r)
 		row:SetCols(X.ItemIcon(v.id, 16) .. " " .. nameOf(v), v.boss or "", who(v.who), statusOf(v))
 		row:SetSelected((S.selE and r.e == S.selE) or (S.selU ~= nil and r.u == S.selU))
 		row:SetScript("OnClick", function() pick(r) end)
 		itemTip(row, function() return v.link end)
 	end, {{"Item", 200}, {"Boss", 100}, {"Looted by", 96}, {"Status", 120}})
-	S.list:SetPoint("TOPLEFT", 0, -46)
+	S.list:SetPoint("TOPLEFT", 0, -70)
 
 	-- above the picked item (the strip between the top and the item panel, x 530 to 880)
 	S.say = K.Check(p, "Say assigned loot in raid chat", function(v) X.S().announceAssign = v end)
@@ -167,13 +187,13 @@ local function build(p)
 	end)
 	-- below the two lines the "looted by ... given out by ..." line can take
 	S.give:SetPoint("TOPLEFT", 8, -58)
-	K.Tooltip(S.give, "Give out", "Sends a popup with this item to everyone in the group who has XNRT. Raid leader or assist only.")
+	liveTip(S.give, function() return "Give out", "Sends a popup with this item to everyone in the group who has XNRT." .. giversLine() end)
 	S.assign = K.Button(d, "Assign", 58, 22, function(self)
 		local r = selected()
 		if r then assignMenu(self, r, X.LootView(r)) end
 	end)
 	S.assign:SetPoint("LEFT", S.give, "RIGHT", 4, 0)
-	K.Tooltip(S.assign, "Assign", "Gives the item to a player: the popups close and the winner goes into the raid log. Then a trade opens if the item is in your bags and the player is close. Raid leader or assist only.")
+	liveTip(S.assign, function() return "Assign", "Gives the item to a player: the popups close and the winner goes into the raid log. Then a trade opens if the item is in your bags and the player is close." .. giversLine() end)
 	S.trade = K.Button(d, "Trade", 52, 22, function()
 		local r = selected()
 		if r and r.u then X.TradeLoot(r.u) end
@@ -206,12 +226,71 @@ local function build(p)
 	S.help = K.Label(d, "Give out: a popup to everyone with XNRT. Their answers show here for everyone. Assign: the item goes to the player you pick.", "GameFontDisableSmall")
 	S.help:SetPoint("BOTTOMLEFT", 8, 8)
 	S.help:SetWidth(334)
+
+	-- the second row above the list: two tick boxes and "Give out all" (made last, so the test scenes' click on "Give out" finds the item panel's button first)
+	S.hide = K.Check(p, "Hide assigned", function(v)
+		X.S().lootHideAssigned = v
+		UI.Refresh(true)
+	end)
+	S.hide:SetPoint("TOPLEFT", 0, -26)
+	K.Tooltip(S.hide, "Hide assigned", "Hides the items that have a winner, so a long list stays short. Untick to see them again.")
+	S.assists = K.Check(p, "Assists can give out and assign", function(v)
+		X.SetLootAssists(v)
+		UI.Refresh(true)
+	end)
+	S.assists:SetPoint("TOPLEFT", 126, -26)
+	liveTip(S.assists, function()
+		local text = "Off: only the raid leader and the master looter (with master loot) can give out, assign and close items for the raid. On: the raid's assists too.\nEveryone with XNRT in the raid follows the raid leader's choice."
+		if not X.CanSetLootAssists() then text = text .. "\n|cffff7777Only the raid leader can change it.|r" end
+		return "Assists can give out and assign", text
+	end)
+	S.giveAll = K.Button(p, "Give out all", 100, 22, function()
+		local n = X.GiveOutAll(S.rows)
+		if n > 0 then X.Print(n .. " item" .. (n > 1 and "s" or "") .. " given out") end
+	end)
+	S.giveAll:SetPoint("TOPLEFT", 420, -26)
+	liveTip(S.giveAll, function()
+		local text = "Gives out every item in the list that is not given out or assigned yet, all at once: everyone with XNRT gets them in their popup."
+		if X.CanGiveLoot() and (S.openCount or 0) == 0 then text = text .. "\n|cffff7777Nothing left to give out.|r"
+		elseif X.CanGiveLoot() then text = text .. "\nNow: " .. S.openCount .. " item" .. (S.openCount > 1 and "s" or "") .. "." end
+		return "Give out all", text .. giversLine()
+	end)
 end
 
+local function sameSel(r)
+	return (S.selE ~= nil and r.e == S.selE) or (S.selU ~= nil and r.u == S.selU)
+end
 local function refresh(p)
-	local rows, log = X.LootRows()
+	local all, log = X.LootRows()
+	local hide = X.S().lootHideAssigned and true or false
+	local rows, hidden = all, 0
+	if hide then
+		rows = {}
+		for _, x in ipairs(all) do
+			if X.LootView(x).winner then hidden = hidden + 1 else rows[#rows + 1] = x end
+		end
+	end
 	S.rows = rows
+	-- the picked row was just hidden (assigned): the row now in its place, else the last one, else none
+	if hide and (S.selE or S.selU) and not selected() then
+		local wasHidden = false
+		for _, x in ipairs(all) do if sameSel(x) then wasHidden = true break end end
+		if wasHidden then
+			local nxt = S.selAt and (rows[S.selAt] or rows[#rows]) or nil
+			S.selE, S.selU = nxt and nxt.e, nxt and (nxt.u or (nxt.it and nxt.it.u))
+		end
+	end
 	S.say:SetChecked(X.S().announceAssign and true or false)
+	S.hide:SetChecked(hide)
+	S.hide.label:SetText("Hide assigned" .. ((hide and hidden > 0) and ("  |cff999999(" .. hidden .. ")|r") or ""))
+	-- the assists tick box: my own choice when I lead (or am not in a group), else the raid leader's, greyed out
+	local mayChange = X.CanSetLootAssists()
+	if mayChange then S.assists:SetChecked(X.S().lootAssists == true) else S.assists:SetChecked(X.LootAssistsOn()) end
+	S.assists:SetEnabled(mayChange)
+	S.assists.label:SetText(mayChange and "Assists can give out and assign" or "|cff888888Assists can give out and assign|r")
+	local giver = X.CanGiveLoot()
+	S.openCount = #X.LootOpenRows(rows)
+	S.giveAll:SetEnabled(giver and S.openCount > 0)
 	if X.ActiveLog() then
 		S.title:SetText("Loot of the running log: " .. X.LogTitle(log))
 	elseif log then
@@ -219,9 +298,15 @@ local function refresh(p)
 	else
 		S.title:SetText("Loot given out in this session  |cff999999(no raid log)|r")
 	end
-	S.list:SetItems(rows, "No loot yet. Epic items you loot while a log runs show here; \"Add item\" adds one by hand.")
+	if #rows == 0 and hidden > 0 then
+		S.list:SetItems(rows, "All " .. hidden .. " item" .. (hidden > 1 and "s are" or " is") .. " assigned - untick \"Hide assigned\" to see them.")
+	else
+		S.list:SetItems(rows, "No loot yet. Epic items you loot while a log runs show here; \"Add item\" adds one by hand.")
+	end
 	local r = selected()
-	local lead = X.CanLead()
+	S.selAt = nil
+	for i, x in ipairs(rows) do if x == r then S.selAt = i break end end
+	local lead = giver
 	if not r then
 		S.iconTex:SetTexture(nil)
 		S.name:SetText("|cff999999Pick an item on the left.|r")
@@ -246,7 +331,7 @@ local function refresh(p)
 	if v.winner then state = "Assigned to " .. who(v.winner) .. (v.traded and "  |cff999999(traded)|r" or (X.LootTradePending(it) and "  |cffffd100(trade waiting)|r" or ""))
 	elseif v.out then state = "Given out - waiting for answers."
 	elseif lead then state = "Not given out yet."
-	else state = "Not given out yet. The raid leader or an assist gives items out." end
+	else state = "Not given out yet - " .. X.LootGiversText() .. " gives items out." end
 	S.state:SetText(state)
 	local answers = sortedAnswers(v.answers)
 	S.answers:SetItems(answers, v.out and "No answers yet." or "")
@@ -404,10 +489,17 @@ local function buildPopup()
 		for _, row in ipairs(popup.rows) do
 			if row:IsShown() and row.u then shown[#shown + 1] = row.u end
 		end
-		for _, u in ipairs(shown) do X.Answer(u, "pass") end
+		if #shown == 0 then return end
+		-- asks first; Yes passes the items shown now that are still waiting for my answer (assigned, removed or
+		-- answered meanwhile: left alone)
+		UI.Confirm((#shown > 1 and ("Pass on all " .. #shown .. " items?") or "Pass on this item?") .. "\nAre you sure?", "Yes", function()
+			for _, u in ipairs(shown) do
+				if X.Contains(X.lootPopup, u) then X.Answer(u, "pass") end
+			end
+		end, "No")
 	end)
 	popup.passAll:SetPoint("TOPRIGHT", -6, -5)
-	K.Tooltip(popup.passAll, "Pass all", "Passes on every item shown here.")
+	K.Tooltip(popup.passAll, "Pass all", "Passes on every item shown here (asks first).")
 	popup.more = K.Label(popup, "", "GameFontDisableSmall")
 	UI.lootPopup = popup
 end

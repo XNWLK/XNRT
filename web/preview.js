@@ -229,9 +229,10 @@
     if (p === 'bare') document.body.classList.add('bare');
     if (p === 'closed') { run('local f = DEMO.viewers.' + viewer + '.env.XNRTFrame if f then f:Hide() end', '=close'); step(0.05); }
   });
-  // each "~text" clicks the first visible button showing [text] or text, in order
+  // each "~text" clicks the first visible button showing [text] or text, in order (a tick box flips, like a mouse click)
   hash.slice(1).forEach(function (text) {
-    run('local p = DEMO.viewers.' + viewer + ' local b = W.findButton(p, ' + q('[' + text + ']') + ') or W.findButton(p, ' + q(text) + ') if b then b:Click() end', '=click');
+    run('local p = DEMO.viewers.' + viewer + ' local b = W.findButton(p, ' + q('[' + text + ']') + ') or W.findButton(p, ' + q(text) + ') ' +
+      'if b then if b.kind == "CheckButton" and not b.disabled then b:SetChecked(not b:GetChecked()) end b:Click() end', '=click');
     step(0.05);
   });
   document.getElementById('version').textContent = B.version;

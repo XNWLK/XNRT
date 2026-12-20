@@ -411,7 +411,17 @@ function W.newPlayer(name, class, opts)
 		ConvertToRaid = function() if W.group then W.group.raid = true rosterChanged() end end,
 		DoReadyCheck = function() p.readyChecks = (p.readyChecks or 0) + 1 end,
 		DoCountdown = function(s) p.countdown = s end,
-		GetLootMethod = function() return W.lootMethod or 2 end,
+		-- like the game: method, the master looter's party number (0 = me, n = partyN; parties only) and raid number
+		GetLootMethod = function()
+			local m = W.lootMethod or 2
+			if m ~= 2 or not W.masterLooter or not env.IsInGroup() then return m end
+			local list = W.members()
+			if env.IsInRaid() then return m, nil, X_CONTAINS(list, W.masterLooter) end
+			if W.masterLooter == p.name then return m, 0, nil end
+			local others = {}
+			for _, n in ipairs(list) do if n ~= p.name then others[#others + 1] = n end end
+			return m, X_CONTAINS(others, W.masterLooter), nil
+		end,
 		GetAvailableLootMethods = function() return {0, 1, 2, 3, 4} end,
 		SetLootMethod = function(m, master)
 			if not (W.group and W.group.leader == p.name) then return end

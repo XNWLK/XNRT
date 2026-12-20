@@ -26,9 +26,11 @@ Type `/xnrt` in the game.
   log code (bosses, wipes, fight reports, attendance; no loot), imported the same way into History.
 
 **Loot**
-- The master looter (raid leader or assist) presses **Give out**: everyone with XNRT gets a popup with the item and
-  answers **BiS**, **Upgrade**, **Offspec** or **Other** with a note. Everyone sees all answers.
+- The raid leader or the master looter presses **Give out** (or **Give out all** for every item at once): everyone
+  with XNRT gets a popup with the item and answers **BiS**, **Upgrade**, **Offspec** or **Other** with a note.
+  Everyone sees all answers. Tick **Assists can give out and assign** to let the raid's assists do it too.
 - **Assign** gives the item to a player: it goes into the log, and a trade opens with the item put in.
+- **Hide assigned** keeps a long loot list short; **Pass all** in the popup asks first.
 
 **History**
 - By team: every raid, every player's attendance, all their items (and what they answered for them), buff check

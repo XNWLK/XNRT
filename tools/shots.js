@@ -1,6 +1,6 @@
 // Pictures of the browser preview (needs `node tools/serve.js` running): Edge headless opens the preview at a person
 // and a tab (see web/preview.js, "the address can pick ...") and saves docs/screenshots/<name>.png at 1280 x 760.
-//   node tools/shots.js
+//   node tools/shots.js [part of a name, e.g. loot]
 const fs = require('fs'), path = require('path'), os = require('os'), { execFileSync } = require('child_process');
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const OUT = path.join(__dirname, '..', 'docs', 'screenshots');
@@ -25,10 +25,15 @@ const SHOTS = [
   ['17-tools-lockouts', 'xn-tools-bare~Lockouts'],
   ['18-tools-who-has-xnrt', 'xn-tools-bare~Who has XNRT'],
   ['19-test', 'xn-test-bare'],
+  // the Loot tab with many items (ten fake drops from the Test tab), with "Hide assigned", as an assist, Pass all's question
+  ['20-loot-many', 'xn-test-bare' + '~Fake item drop'.repeat(10) + '~Loot'],
+  ['21-loot-hide-assigned', 'xn-test-bare' + '~Fake item drop'.repeat(10) + '~Loot~Hide assigned'],
+  ['22-loot-assist', 'ann-loot-bare'],
+  ['23-loot-pass-all-question', 'tor-loot-bare~Pass all'],
 ];
 fs.mkdirSync(OUT, { recursive: true });
 const wait = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-for (const [name, hash] of SHOTS) {
+for (const [name, hash] of SHOTS.filter(([n]) => !process.argv[2] || n.includes(process.argv[2]))) {
   const out = path.join(OUT, name + '.png');
   if (fs.existsSync(out)) fs.unlinkSync(out);
   execFileSync(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',

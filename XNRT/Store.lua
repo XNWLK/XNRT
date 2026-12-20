@@ -1,7 +1,7 @@
 -- Saved data and settings, the group, team names and who may lead.
 -- Everything is stored on this computer only: there are no shared teams or roles. A "team" is just a name the player
--- types and attaches to a raid log ("Xn raid", "PUG"); names can change. Leading (giving out loot) is for whoever is
--- raid leader or raid assist in the game.
+-- types and attaches to a raid log ("Xn raid", "PUG"); names can change. Leading (sorting groups, timers, markers) is
+-- for whoever is raid leader or raid assist in the game; who may give out loot is decided in Loot.lua (X.CanGiveLoot).
 local ADDON, X = ...
 
 local DEFAULTS = {
@@ -10,7 +10,9 @@ local DEFAULTS = {
 	lootQuality = 4,          -- loot of this quality and better goes into a running log (4 = epic)
 	buffCheckOnReady = true,  -- raid leader / assist: run the buff check on every ready check
 	announceAssign = true,    -- Assign says "[Item] has been assigned to Name for BiS" in raid / party chat
-	lootPopupPos = nil,       -- the loot popup's top-left corner {left, top} after a drag (UIParent units); nil = top middle
+	lootAssists = false,      -- raid leader: assists may give out, assign and close loot too (Loot tab tick box; sent to the raid)
+	lootHideAssigned = false, -- Loot tab: rows with a winner are hidden
+	lootPopupPos = nil,     -- the loot popup's top-left corner {left, top} after a drag (UIParent units); nil = top middle
 	markOrder = {8, 7, 6, 5, 4, 3, 2, 1},
 	markModifier = "NONE",    -- NONE (key binding only), ALT, CTRL, SHIFT
 	shareLockouts = true,     -- send my characters' raid lockouts to the group
@@ -113,6 +115,22 @@ function X.IsLeadName(name)
 end
 function X.CanLead()
 	return X.IsLeadName(X.Me())
+end
+-- the raid leader (rank 2), in a party the party leader; nil when not in a group or not known
+function X.GroupLeaderName()
+	if not IsInGroup() then return nil end
+	if IsInRaid() then
+		for i = 1, GetNumGroupMembers() do
+			local n, rank = GetRaidRosterInfo(i)
+			if X.Plain(rank) == 2 then return X.Full(n) end
+		end
+		return nil
+	end
+	if X.Plain(UnitIsGroupLeader("player")) == true then return X.Me() end
+	for i = 1, 4 do
+		if X.Plain(UnitIsGroupLeader("party" .. i)) == true then return X.UnitFull("party" .. i) end
+	end
+	return nil
 end
 
 -- [[ classes and roles of players ]] classes are learned from the group; roles (tank / healer / damage) are set by

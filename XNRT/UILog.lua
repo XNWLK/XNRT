@@ -48,10 +48,11 @@ end
 
 -- [[ a small yes / no dialog ]]
 local confirm
-local function Confirm(text, okText, onOK)
+-- above the loot popup (DIALOG) too; noText = the other button (default "Cancel")
+local function Confirm(text, okText, onOK, noText)
 	if not confirm then
 		confirm = K.Panel(UIParent, 380, 110, K.colors.bg)
-		confirm:SetFrameStrata("DIALOG")
+		confirm:SetFrameStrata("FULLSCREEN_DIALOG")
 		confirm:SetPoint("CENTER", 0, 120)
 		confirm:EnableMouse(true)
 		confirm.text = K.Label(confirm, "", "GameFontHighlight", "CENTER")
@@ -64,8 +65,10 @@ local function Confirm(text, okText, onOK)
 		tinsert(UISpecialFrames, "XNRTConfirm")
 		_G.XNRTConfirm = confirm
 	end
+	confirm:SetHeight(110)
 	confirm.text:SetText(text)
 	confirm.ok:SetText(okText)
+	confirm.no:SetText(noText or "Cancel")
 	confirm.ok:SetScript("OnClick", function() confirm:Hide() onOK() end)
 	confirm:Show()
 	return confirm

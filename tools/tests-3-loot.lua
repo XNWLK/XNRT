@@ -114,7 +114,7 @@ T.scene("loot: give out reaches everyone with XNRT, answers are seen by all, Oth
 	T.ok("Bob's Loot tab: Ann's name", s:find("Ann Lee", 1, true) ~= nil)
 end)
 
-T.scene("loot: only the raid leader or an assist gives out and assigns; the winner goes into every running log", function()
+T.scene("loot: only the raid leader (or an allowed assist) gives out and assigns; the winner goes into every running log", function()
 	local ps = group({"Cat Fox:HUNTER"})
 	local xn, ann, bob, cat = ps[1], ps[2], ps[3], ps[4]
 	local X = A(xn)
@@ -140,7 +140,10 @@ T.scene("loot: only the raid leader or an assist gives out and assigns; the winn
 	T.check("the forged assign is ignored", A(xn).lootSession[u].w, nil)
 	T.check("the forged give out is ignored", A(ann).lootSession["Bob Ray#1-1"], nil)
 	T.ok("Ann's popup still open", rowFor(ann, "Robe") ~= nil)
-	-- Ann (assist) assigns to Bob
+	-- Ann (assist) assigns to Bob: once Xn lets assists give out loot (tests-12-lootrights.lua)
+	T.check("Ann may not yet", A(ann).AssignLoot(A(ann).lootSession[u], "Bob Ray"), false)
+	X.SetLootAssists(true)
+	W.advance(2)
 	T.ok("Ann assigns", A(ann).AssignLoot(A(ann).lootSession[u], "Bob Ray") ~= false)
 	W.advance(3)
 	T.check("winner in Xn's log", e.winner, "Bob Ray")
@@ -183,6 +186,7 @@ T.scene("loot: several items at once all reach the player", function()
 	T.check("five rows shown", #rows(bob), 5)
 	T.ok("the rest is waiting", tostring(A(bob).UI.lootPopup.more:GetText()):find("2 more items", 1, true) ~= nil)
 	A(bob).UI.lootPopup.passAll:Click()
+	bob.env.XNRTConfirm.ok:Click() -- "Are you sure?" Yes
 	T.check("the last two show after passing", #rows(bob), 2)
 end)
 

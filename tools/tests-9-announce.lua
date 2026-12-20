@@ -77,6 +77,7 @@ end)
 T.scene("announce: only the one who pressed Assign sends (an assist assigning Xn's item)", function()
 	local ps = group()
 	local xn, ann, bob = ps[1], ps[2], ps[3]
+	A(xn).SetLootAssists(true) -- assists may assign (tests-12-lootrights.lua)
 	local it = giveOut(xn, 30010)
 	A(bob).Answer(it.u, "upgrade")
 	W.advance(3)

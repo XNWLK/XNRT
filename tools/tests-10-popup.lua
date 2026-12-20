@@ -167,6 +167,7 @@ T.scene("popup: buttons and Pass all take no clicks for half a second after a ne
 	f.passAll:GetScript("OnClick")(f.passAll, "LeftButton")
 	f.passAll:Click()
 	T.check("Pass all inside the guard does nothing", answerOf(bob, u1, "Bob Ray"), nil)
+	T.ok("and asks nothing", not (bob.env.XNRTConfirm and bob.env.XNRTConfirm:IsShown()))
 	T.check("the item is still there", #rows(bob), 1)
 	-- Other stays off while guarded, even with text
 	typeInto(row.text, "pvp")
@@ -218,8 +219,10 @@ T.scene("popup: buttons and Pass all take no clicks for half a second after a ne
 	T.check("all on again a little later", buttonsOn(bob), true)
 	T.ok("Other on again", rowFor(bob, "Robe").other:IsEnabled())
 
-	-- after the guard, Pass all works and takes every shown item
+	-- after the guard, Pass all asks first (tests-12-lootrights.lua), then takes every shown item
 	f.passAll:Click()
+	T.ok("Pass all asks", bob.env.XNRTConfirm:IsShown() and tostring(bob.env.XNRTConfirm.text:GetText()):find("Pass on all 2 items?", 1, true) ~= nil)
+	bob.env.XNRTConfirm.ok:Click()
 	T.check("Pass all: first item", answerOf(bob, u1, "Bob Ray"), "pass")
 	T.check("Pass all: second item", answerOf(bob, u2, "Bob Ray"), "pass")
 	T.check("the popup is closed", #rows(bob), 0)

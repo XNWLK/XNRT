@@ -45,7 +45,7 @@ local function refresh()
 	local n = 0
 	for _, r in ipairs(X.LootRows()) do if X.LootView(r).test then n = n + 1 end end
 	T.count:SetText("Test items in the Loot tab now: " .. n .. "     You can give out and assign: " ..
-		(X.CanLead() and "|cff33ff33yes|r" or "|cffff7777no|r |cff999999(raid leader or assist only)|r"))
+		(X.CanGiveLoot() and "|cff33ff33yes|r" or ("|cffff7777no|r |cff999999(only " .. X.LootGiversText() .. ")|r")))
 end
 
 UI.AddTab("test", "Test", build, refresh)

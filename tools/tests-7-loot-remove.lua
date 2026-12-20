@@ -131,7 +131,10 @@ T.scene("loot remove: an item I gave out that is still open closes everyone's po
 	for _, e in ipairs(A(ann).ActiveLog().loot) do if e.item == 30000 then annRobe = e end end
 	T.ok("Ann's log keeps her own entry", annRobe ~= nil)
 	T.ok("no longer marked given out", annRobe and not annRobe.out and annRobe.u == nil)
-	-- an assist (not the giver) removes the other open item: also closes it for everyone
+	-- an assist (not the giver) removes the other open item: also closes it for everyone, once Xn lets assists give out
+	-- loot (without that only her own list changes: tests-12-lootrights.lua)
+	X.SetLootAssists(true)
+	W.advance(2)
 	local su = sword.u
 	openTab(ann, "loot")
 	A(ann).UI.LootSelect(su)

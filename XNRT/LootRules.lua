@@ -396,6 +396,27 @@ end
 function X.MasterLooterIsMe()
 	return IsInGroup() and X.Plain(X.Try(IsMasterLooter)) == true
 end
+-- is this player the master looter now? (master loot only) Asks every way the client offers: IsMasterLooter for me,
+-- C_PartyInfo.GetLootMethod's master looter party / raid number, and the master loot flag of GetRaidRosterInfo
+function X.IsMasterLooterName(name)
+	if not name or not IsInGroup() then return false end
+	local method, partyID, raidID = X.Try(C_PartyInfo.GetLootMethod)
+	if X.Plain(method) ~= 2 then return false end
+	if name == X.Me() and X.Plain(X.Try(IsMasterLooter)) == true then return true end
+	partyID, raidID = X.Plain(partyID), X.Plain(raidID)
+	if IsInRaid() then
+		if type(raidID) == "number" and raidID > 0 and X.Full(X.Try(GetRaidRosterInfo, raidID)) == name then return true end
+		for _, m in ipairs(X.Raid()) do
+			if m.name == name then return m.isML == true end
+		end
+		return false
+	end
+	if type(partyID) == "number" then
+		local unit = partyID == 0 and "player" or ("party" .. partyID)
+		return X.UnitFull(unit) == name
+	end
+	return false
+end
 
 -- the lowest rarity a rule gives to another player: the master loot threshold must be at most that
 function X.LowestGivenQuality()

@@ -3,12 +3,17 @@
 -- Every answer goes to the whole group, so everyone sees who wants what. "Assign" gives the item to a player: the
 -- popups close, everyone who logs writes the winner into their running log, and the one who has the item opens a trade
 -- with the winner and puts it in (never accepting it for anyone). No rolls.
+-- Who may give out, assign and close items for others (X.CanGiveLoot): the raid leader (in a party the party leader)
+-- and the master looter (master loot only); the raid's assists too when the raid leader ticks "Assists can give out
+-- and assign" in the Loot tab (off by default).
 -- Messages (over the group channel, X.Send):
---   GO {u, i, n, q, l, by, test}         an item is given out (only from a raid leader / assist)
+--   GO {u, i, n, q, l, by, test}         an item is given out (only from someone who may give out loot)
 --   AN {u, c, x}                         an answer: c = bis / upgrade / offspec / other / pass, x = the Other text
---   AS {u, w, i, n, q, l, by, test}      assigned to player w (only from a raid leader / assist)
---   LQ / LS {items}                      after a /reload or joining: "what is open?" - each giver answers with theirs
---   CX {u}                               an open item was removed: popups close (only from its giver or a lead)
+--   AS {u, w, i, n, q, l, by, test}      assigned to player w (only from someone who may give out loot)
+--   LQ / LS {items, ar}                  after a /reload or joining: "what is open?" - each giver answers with theirs;
+--                                        the group leader always answers, with ar = the assists tick box
+--   LR {on}                              the group leader's assists tick box (sent when it changes or leading passes)
+--   CX {u}                               an open item was removed: popups close (only from its giver or a loot giver)
 -- The items given out are kept for 12 hours (X.lootSession, saved), so they survive a /reload.
 local ADDON, X = ...
 
@@ -138,10 +143,70 @@ local function wire(it, kind)
 	return {k = kind, u = it.u, i = it.i, n = it.n, q = it.q, l = it.l, by = it.by, test = it.test or nil, w = it.w}
 end
 
+-- [[ who may give out loot ]] The group leader's tick box "Assists can give out and assign" (X.S().lootAssists, their
+-- own saved choice) reaches everyone with XNRT: LR when it changes or when leading passes to them, and in the LS answer
+-- after a /reload or a late join. Others keep the last one their leader sent (XNRTDB.lootRights = {by, on}); one sent
+-- by a player who is not the leader any more does not count.
+function X.LootAssistsOn()
+	local leader = X.GroupLeaderName()
+	if not leader then return false end
+	if leader == X.Me() then return X.S().lootAssists == true end
+	local r = XNRTDB.lootRights
+	return type(r) == "table" and r.by == leader and r.on == true
+end
+-- the group leader, the master looter, and (raids only) the assists when the leader allows it
+function X.CanGiveLootName(name)
+	if not name or not IsInGroup() then return false end
+	if name == X.GroupLeaderName() then return true end
+	if X.IsMasterLooterName(name) then return true end
+	return IsInRaid() and X.LootAssistsOn() and X.IsLeadName(name)
+end
+function X.CanGiveLoot()
+	return X.CanGiveLootName(X.Me())
+end
+-- "the raid leader or the master looter" (and "an assist" when allowed): for chat lines and tooltips
+function X.LootGiversText()
+	if not IsInRaid() then return "the party leader or the master looter" end
+	if X.LootAssistsOn() then return "the raid leader, an assist or the master looter" end
+	return "the raid leader or the master looter"
+end
+-- may I change the tick box? The group leader; out of a group anyone (it is their choice for when they lead)
+function X.CanSetLootAssists()
+	return not IsInGroup() or X.GroupLeaderName() == X.Me()
+end
+local function sendLootRights()
+	if X.GroupChannel() and X.GroupLeaderName() == X.Me() then X.Send({k = "LR", on = X.S().lootAssists == true}, nil, 1) end
+end
+function X.SetLootAssists(on)
+	if not X.CanSetLootAssists() then X.Print("only the raid leader can change who gives out loot") return false end
+	X.S().lootAssists = on and true or false
+	sendLootRights()
+	changed()
+	return true
+end
+local function takeRights(sender, on)
+	if sender ~= X.GroupLeaderName() then return end
+	XNRTDB.lootRights = {by = sender, on = on == true}
+	changed()
+end
+X.commHandlers.LR = function(msg, sender)
+	takeRights(sender, msg.on)
+end
+-- leading passed to me: my tick box goes to the group
+local lastLeader
+X.On("GROUP_ROSTER_UPDATE", function()
+	local leader = X.GroupLeaderName()
+	if leader ~= lastLeader then
+		lastLeader = leader
+		if leader and leader == X.Me() then X.Debounce("lootrights", 2, sendLootRights) end
+		changed()
+	end
+end)
+
 -- [[ give out ]] e = a log entry (with its log) or a session item
 function X.GiveOut(e, log)
 	if not e then return false end
-	if not X.CanLead() then X.Print("only the raid leader or an assist can give out loot") return false end
+	if not X.CanGiveLoot() then X.Print("only " .. X.LootGiversText() .. " can give out loot") return false end
 	local it = (e.u and X.lootSession[e.u]) or itemFor(e)
 	if it.w then X.Print("this item is assigned already") return false end
 	it.go = true
@@ -151,6 +216,28 @@ function X.GiveOut(e, log)
 	if not it.a[X.Me()] then popupAdd(it.u) end
 	changed()
 	return it
+end
+
+-- [[ give out all ]] rows (of X.LootRows) not given out yet and without a winner
+function X.LootOpenRows(rows)
+	local out = {}
+	for _, r in ipairs(rows or X.LootRows()) do
+		local v = X.LootView(r)
+		if not v.out and not v.winner then out[#out + 1] = r end
+	end
+	return out
+end
+-- gives out every such row at once, oldest first (the raid's popups show them in the order they dropped); the messages
+-- wait in the send queue and go out one after the other. Returns how many.
+function X.GiveOutAll(rows)
+	if not X.CanGiveLoot() then X.Print("only " .. X.LootGiversText() .. " can give out loot") return 0 end
+	local list = X.LootOpenRows(rows)
+	local n = 0
+	for i = #list, 1, -1 do
+		local r = list[i]
+		if X.GiveOut(r.e or r.it, r.log) then n = n + 1 end
+	end
+	return n
 end
 
 local function validChoice(c, x)
@@ -266,7 +353,7 @@ end
 local applyWinner, wantTrade -- below
 function X.AssignLoot(e, w, log)
 	if not e or not w then return false end
-	if not X.CanLead() then X.Print("only the raid leader or an assist can assign loot") return false end
+	if not X.CanGiveLoot() then X.Print("only " .. X.LootGiversText() .. " can assign loot") return false end
 	local it = (e.u and X.lootSession[e.u]) or itemFor(e)
 	it.a = it.a or {}
 	it.w = w
@@ -313,7 +400,7 @@ local function itemFromMsg(msg, sender)
 end
 
 X.commHandlers.GO = function(msg, sender)
-	if not X.IsLeadName(sender) then return end
+	if not X.CanGiveLootName(sender) then return end
 	local it = itemFromMsg(msg, sender)
 	if not it or it.w then return end
 	it.go = true
@@ -336,7 +423,7 @@ X.commHandlers.AN = function(msg, sender)
 end
 
 X.commHandlers.AS = function(msg, sender)
-	if not X.IsLeadName(sender) or type(msg.w) ~= "string" then return end
+	if not X.CanGiveLootName(sender) or type(msg.w) ~= "string" then return end
 	local it = itemFromMsg(msg, sender)
 	if not it then return end
 	it.go = true
@@ -365,10 +452,18 @@ X.commHandlers.LQ = function(msg, sender)
 			list[#list + 1] = m
 		end
 	end
-	if #list > 0 then X.Send({k = "LS", items = list}, sender, 3) end
+	-- the group leader always answers: the asker learns the assists tick box
+	local leader = X.GroupLeaderName() == X.Me()
+	if #list > 0 or leader then
+		local m = {k = "LS", items = list}
+		if leader then m.ar = X.S().lootAssists == true end
+		X.Send(m, sender, 3)
+	end
 end
 X.commHandlers.LS = function(msg, sender)
-	if not X.InMyGroup(sender) or type(msg.items) ~= "table" then return end
+	if not X.InMyGroup(sender) then return end
+	if msg.ar ~= nil then takeRights(sender, msg.ar) end
+	if type(msg.items) ~= "table" then return end
 	for _, m in ipairs(msg.items) do
 		if type(m) == "table" and m.by == sender then
 			local it = itemFromMsg(m, sender)
@@ -618,10 +713,10 @@ end
 -- [[ removing an item ]] (the Loot tab's "Remove") takes an item out of MY lists only: the log entry the row shows (and
 -- the running log's entry with the same id), the session item, my popup and a waiting trade. Logs are local, so this
 -- never changes anybody else's log.
--- An item still open for answers (given out, not assigned yet): when I gave it out or I am a lead, everyone's popup
+-- An item still open for answers (given out, not assigned yet): when I gave it out or I may give out loot, everyone's popup
 -- closes too (CX). An assigned item only leaves my lists - the give-out is over, nobody is told.
 local function canClose(it)
-	return it ~= nil and it.go == true and not it.w and (it.by == X.Me() or X.CanLead())
+	return it ~= nil and it.go == true and not it.w and (it.by == X.Me() or X.CanGiveLoot())
 end
 -- what removing a row means: "open" (popups close for the raid), "openOther" (open, but only my list changes),
 -- "assigned" or "plain" (not given out)
@@ -665,7 +760,7 @@ X.commHandlers.CX = function(msg, sender)
 	local it = type(msg.u) == "string" and X.lootSession[msg.u]
 	-- an assigned item is not taken back (the giver's Remove only sends CX for open items)
 	if not it or it.w then return end
-	if sender ~= it.by and not X.IsLeadName(sender) then return end
+	if sender ~= it.by and not X.CanGiveLootName(sender) then return end
 	X.lootSession[msg.u] = nil
 	popupRemove(msg.u)
 	-- My own log entry stays. Kept simple: a give-out never adds a log entry (only Assign does, and assigned items are
