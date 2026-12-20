@@ -404,6 +404,45 @@ local function guardPopup()
 	C_Timer.After(GUARD, function() if g == guardGen then setAnswerButtons(true) end end)
 end
 
+-- [[ Pass all asks first ]] in the title bar, no dialog: "Pass all" turns into "Pass on all 3 items - are you sure?"
+-- Yes / No. Yes and No take no clicks for GUARD seconds (a double-click on Pass all cannot hit Yes). It goes back to
+-- "Pass all" with No, after ASK_TIME seconds without an answer, when the rows change and when the popup hides.
+local POPUP_TITLE = "|cff8f6cffXNRT|r  Loot is given out - what is it for you?"
+local ASK_TIME = 5
+local askGen = 0
+local function endAsk()
+	if not popup or not popup.asking then return end
+	askGen = askGen + 1
+	popup.asking, popup.askGuard = nil, nil
+	popup.ask:Hide()
+	popup.yes:Hide()
+	popup.no:Hide()
+	popup.passAll:Show()
+	popup.title:SetText(POPUP_TITLE)
+end
+UI.EndPassAllAsk = endAsk
+local function askPassAll(list)
+	askGen = askGen + 1
+	local g = askGen
+	popup.asking = list
+	popup.title:SetText("|cff8f6cffXNRT|r")
+	popup.ask:SetText(#list > 1 and ("Pass on all " .. #list .. " items - are you sure?") or "Pass on this item - are you sure?")
+	popup.passAll:Hide()
+	popup.ask:Show()
+	popup.yes:Show()
+	popup.no:Show()
+	popup.askGuard = true
+	popup.yes:SetEnabled(false)
+	popup.no:SetEnabled(false)
+	C_Timer.After(GUARD, function()
+		if g ~= askGen then return end
+		popup.askGuard = nil
+		popup.yes:SetEnabled(true)
+		popup.no:SetEnabled(true)
+	end)
+	C_Timer.After(ASK_TIME, function() if g == askGen then endAsk() end end)
+end
+
 -- the saved spot {left, top} is in UIParent units (the popup's own scale may differ)
 local function popupScale()
 	local ui = UIParent:GetEffectiveScale()
@@ -499,7 +538,7 @@ local function buildPopup()
 	popup.bar:SetScript("OnDragStop", dropPopup)
 	popup.bar:SetScript("OnMouseUp", function(_, button) if button == "RightButton" then resetPopup() end end)
 	K.Tooltip(popup.bar, "Loot popup", "Drag to move it. Right-click: back to the top middle.")
-	popup.title = K.Label(popup, "|cff8f6cffXNRT|r  Loot is given out - what is it for you?", "GameFontNormal")
+	popup.title = K.Label(popup, POPUP_TITLE, "GameFontNormal")
 	popup.title:SetPoint("TOPLEFT", 10, -9)
 	popup.passAll = K.Button(popup, "Pass all", 80, 20, function()
 		if popup.guard then return end
@@ -509,16 +548,34 @@ local function buildPopup()
 			if row:IsShown() and row.u then shown[#shown + 1] = row.u end
 		end
 		if #shown == 0 then return end
-		-- asks first; Yes passes the items shown now that are still waiting for my answer (assigned, removed or
-		-- answered meanwhile: left alone)
-		UI.Confirm((#shown > 1 and ("Pass on all " .. #shown .. " items?") or "Pass on this item?") .. "\nAre you sure?", "Yes", function()
-			for _, u in ipairs(shown) do
-				if X.Contains(X.lootPopup, u) then X.Answer(u, "pass") end
-			end
-		end, "No")
+		askPassAll(shown)
 	end)
 	popup.passAll:SetPoint("TOPRIGHT", -6, -5)
 	K.Tooltip(popup.passAll, "Pass all", "Passes on every item shown here (asks first).")
+	-- the question in place of "Pass all": "Pass on all 3 items - are you sure?" Yes / No
+	popup.no = K.Button(popup, "No", 40, 20, function()
+		if popup.askGuard then return end
+		endAsk()
+	end)
+	popup.no:SetPoint("TOPRIGHT", -6, -5)
+	popup.yes = K.Button(popup, "Yes", 40, 20, function()
+		if popup.askGuard or not popup.asking then return end
+		-- the items shown when Pass all was pressed that still wait for my answer (assigned, removed or answered
+		-- meanwhile: left alone)
+		local list = popup.asking
+		endAsk()
+		for _, u in ipairs(list) do
+			if X.Contains(X.lootPopup, u) then X.Answer(u, "pass") end
+		end
+	end)
+	popup.yes:SetPoint("RIGHT", popup.no, "LEFT", -4, 0)
+	popup.ask = K.Label(popup, "", "GameFontNormal")
+	popup.ask:SetPoint("RIGHT", popup.yes, "LEFT", -8, 0)
+	popup.ask:SetJustifyH("RIGHT")
+	popup.yes:Hide()
+	popup.no:Hide()
+	popup.ask:Hide()
+	popup:SetScript("OnHide", function() endAsk() end)
 	popup.more = K.Label(popup, "", "GameFontDisableSmall")
 	UI.lootPopup = popup
 end
@@ -530,7 +587,7 @@ local function refreshPopup()
 		if not it or it.w then table.remove(queue, i) end
 	end
 	if #queue == 0 then
-		if popup then popup:Hide() end
+		if popup then endAsk() popup:Hide() end
 		return
 	end
 	if not popup then buildPopup() end
@@ -563,7 +620,8 @@ local function refreshPopup()
 	popup.more:SetText(more > 0 and (more .. " more item" .. (more > 1 and "s" or "") .. " waiting - they show when you answer these") or "")
 	popup:SetHeight(34 + shown * ROW_H + (more > 0 and 16 or 0))
 	popup:Show()
-	if changed then guardPopup() end
+	-- rows changed: the buttons are guarded again and a Pass all question goes back to "Pass all"
+	if changed then endAsk() guardPopup() end
 end
 UI.RefreshLootPopup = refreshPopup
 X.On("XNRT_LOOT_POPUP", refreshPopup)

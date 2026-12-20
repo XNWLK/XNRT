@@ -2,7 +2,9 @@
 -- character use an item? Decided from the item's type (C_Item.GetItemInfoInstant: class, subclass, slot - read from the
 -- game's own item data, known even before the item is cached) and the "Classes: ..." line of its tooltip (tier tokens,
 -- class sets). X.CanUseItem(id) returns true, false, or nil when it cannot tell - and then the popup shows (never hide an
--- item we are unsure about).
+-- item we are unsure about). Its second value (X.UsableInfo) also says whether the item's data and tooltip are loaded
+-- yet: an item this client has never seen has no "Classes:" line until the game sent it, and Loot.lua waits for that
+-- (at most 3 s) before it decides. /xnrt usable <item> prints all of it.
 local ADDON, X = ...
 
 -- the game's numbers (Enum.ItemClass / ItemArmorSubclass / ItemWeaponSubclass, the same since classic); Enum when the
@@ -119,27 +121,30 @@ local classesPattern
 local function plainText(s)
 	return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
--- the list of class names on the item's tooltip, or nil (no such line, or the tooltip could not be read)
+-- the tooltip's class list: list (or nil), state = "ok" (read), "loading" (the tooltip is not ready: no lines, or
+-- "Retrieving item information") or "none" (the client cannot give tooltips as data)
 local function allowedList(id)
-	if not (C_TooltipInfo and C_TooltipInfo.GetItemByID) then return nil end
+	if not (C_TooltipInfo and C_TooltipInfo.GetItemByID) then return nil, "none" end
 	local data = X.Plain(X.Try(C_TooltipInfo.GetItemByID, id))
-	if type(data) ~= "table" or type(data.lines) ~= "table" then return nil end
+	if type(data) ~= "table" or type(data.lines) ~= "table" or #data.lines == 0 then return nil, "loading" end
 	if not classesPattern then
 		local fmt = type(ITEM_CLASSES_ALLOWED) == "string" and ITEM_CLASSES_ALLOWED or "Classes: %s"
 		classesPattern = "^" .. fmt:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("%%%%s", "(.+)") .. "$"
 	end
+	local retrieving = type(RETRIEVING_ITEM_INFO) == "string" and RETRIEVING_ITEM_INFO or "Retrieving item information"
 	for _, line in ipairs(data.lines) do
 		local text = type(line) == "table" and X.Plain(line.leftText)
 		if type(text) == "string" then
-			local list = X.Trim(plainText(text)):match(classesPattern)
-			if list then return list end
+			text = X.Trim(plainText(text))
+			if text == retrieving then return nil, "loading" end
+			local list = text:match(classesPattern)
+			if list then return X.Trim(list), "ok" end
 		end
 	end
-	return nil
+	return nil, "ok"
 end
 -- true = my class is on the list, false = it is not, nil = no list
-local function classAllowed(id, name, file)
-	local list = allowedList(id)
+local function onList(list, name, file)
 	if not list then return nil end
 	name, file = name and name:lower(), file and file:lower()
 	for part in list:gmatch("[^,]+") do
@@ -148,22 +153,85 @@ local function classAllowed(id, name, file)
 	end
 	return false
 end
+-- is the item's data in this client's cache? (an item the client has never seen is loaded from the server first)
+local function isCached(id)
+	if C_Item.IsItemDataCachedByID and X.Plain(X.Try(C_Item.IsItemDataCachedByID, id)) == true then return true end
+	return X.Plain(X.Try(C_Item.GetItemInfo, id)) ~= nil
+end
 
--- [[ may my character use item id? ]] true / false / nil (cannot tell: show it)
-function X.CanUseItem(id)
+-- [[ what XNRT sees for item id on my character ]] a table: id, name, file (class), level, classID, sub, loc,
+-- cached, tip ("ok" / "loading" / "none"), list (the "Classes:" names or nil), byType, byClass, verdict (true / false /
+-- nil) and ready (false = the item's data or tooltip is still loading: waiting may change the verdict)
+function X.UsableInfo(id)
 	id = tonumber(id)
 	if not id then return nil end
+	local info = {id = id}
 	local name, file = X.Try(UnitClass, "player")
-	name, file = X.Plain(name), X.Plain(file)
-	if not file then return nil end
-	local level = tonumber(X.Plain(X.Try(UnitLevel, "player"))) or 0
-	-- not cached yet: ask the game, so the next look at this item has its tooltip
-	if not X.Try(C_Item.GetItemInfo, id) and C_Item.RequestLoadItemDataByID then X.Try(C_Item.RequestLoadItemDataByID, id) end
-	local classID, sub, loc = itemType(id)
-	local byType = classID and typeUsable(file, level, classID, sub, loc)
-	if byType == false then return false end
-	local byClass = classAllowed(id, name, file)
-	if byClass ~= nil then return byClass end
-	if byType == true then return true end
+	info.name, info.file = X.Plain(name), X.Plain(file)
+	info.level = tonumber(X.Plain(X.Try(UnitLevel, "player"))) or 0
+	info.cached = isCached(id)
+	-- not cached yet: ask the game (ITEM_DATA_LOAD_RESULT / GET_ITEM_INFO_RECEIVED say when it is there)
+	if not info.cached and C_Item.RequestLoadItemDataByID then X.Try(C_Item.RequestLoadItemDataByID, id) end
+	info.classID, info.sub, info.loc = itemType(id)
+	info.list, info.tip = allowedList(id)
+	if not info.file then info.ready = true return info end
+	info.byType = info.classID and typeUsable(info.file, info.level, info.classID, info.sub, info.loc)
+	info.byClass = onList(info.list, info.name, info.file)
+	if info.byType == false then info.verdict = false
+	elseif info.byClass ~= nil then info.verdict = info.byClass
+	elseif info.byType == true then info.verdict = true end
+	-- a "no" by the type is final; otherwise the "Classes:" line counts, and it can only be read once the item is loaded
+	info.ready = info.verdict == false or (info.cached and info.tip ~= "loading")
+	return info
+end
+-- [[ may my character use item id? ]] true / false / nil (cannot tell: show it); second value: X.UsableInfo's table
+function X.CanUseItem(id)
+	local info = X.UsableInfo(id)
+	if not info then return nil end
+	return info.verdict, info
+end
+
+-- [[ /xnrt usable <item link or id> ]] what XNRT sees for that item on this character (to check it in the game)
+local function nameOfSub(classID, sub)
+	local t = (classID == ARMOR and A) or (classID == WEAPON and W) or nil
+	for k, v in pairs(t or {}) do if v == sub then return k end end
 	return nil
+end
+function X.UsableLines(arg)
+	arg = arg or ""
+	local id = tonumber(arg:match("item:(%d+)")) or tonumber(arg:match("^%s*(%d+)%s*$"))
+	if not id and X.Trim(arg) ~= "" then
+		local _, link = X.Try(C_Item.GetItemInfo, X.Trim(arg))
+		id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+	end
+	if not id then return {"usage: /xnrt usable <item link or item id> - what XNRT sees for that item on this character"} end
+	local info = X.UsableInfo(id)
+	local itemName, link = X.Try(C_Item.GetItemInfo, id)
+	local out = {}
+	out[#out + 1] = "usable: " .. (X.Plain(link) or X.Plain(itemName) or ("item " .. id)) .. " (id " .. id .. ")"
+	out[#out + 1] = "  you: " .. tostring(info.name or "?") .. " (" .. tostring(info.file or "?") .. "), level " .. info.level
+	local kind = (info.classID == ARMOR and "armor") or (info.classID == WEAPON and "weapon") or (info.classID and "other") or nil
+	if kind then
+		local subName = nameOfSub(info.classID, info.sub)
+		out[#out + 1] = "  item: " .. kind .. " (class " .. info.classID .. "), subclass " .. tostring(info.sub)
+			.. (subName and (" " .. subName) or "") .. ", slot " .. ((info.loc and info.loc ~= "") and info.loc or "-")
+	else
+		out[#out + 1] = "  item: type unknown (the game does not know this item)"
+	end
+	out[#out + 1] = "  data: " .. (info.cached and "loaded" or "not loaded yet (asked the game for it)")
+	local line
+	if info.list then line = info.list
+	elseif info.tip == "loading" then line = "not loaded"
+	elseif info.tip == "none" then line = "cannot read tooltips"
+	else line = "none" end
+	out[#out + 1] = "  Classes line: " .. line
+	local verdict = (info.verdict == true and "can use") or (info.verdict == false and "cannot use") or "cannot tell"
+	-- (not loaded yet: a "can use" by the type alone may still turn into "cannot use" with the "Classes:" line)
+	if not info.ready then verdict = "cannot tell yet (still loading - type it again in a moment)" end
+	out[#out + 1] = "  verdict: " .. verdict
+		.. (X.S().lootUsableOnly == true and "" or "   (\"Only show loot I can use\" is off)")
+	return out
+end
+function X.UsableReport(arg)
+	for _, l in ipairs(X.UsableLines(arg)) do X.Print(l) end
 end

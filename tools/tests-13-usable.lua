@@ -73,7 +73,9 @@ T.scene("usable: on by default - a warlock sees only what a warlock can use; the
 	local us = {}
 	for _, id in ipairs({31001, 31002, 31003, 31004, 31005, 31006, 31007, 31008, 31009, 31010, 31011, 31012, 31014, 31015}) do us[id] = give(xn, id) end
 	us[31999] = give(xn, 31999) -- an item the game does not know at all
-	us[31013] = give(xn, 31013) -- a token not cached yet: its "Classes:" line is not there
+	us[31013] = give(xn, 31013) -- a token not cached yet: its "Classes:" line is not there (and never comes)
+	-- (31999 and 31013 wait for their data first - at most 3 s - and then show: tests-14-usable-wait.lua)
+	W.advance(1.5)
 	-- Wil the warlock
 	T.check("warlock: cloth robe", sees(wil, us, 31001), "show")
 	T.check("warlock: leather", sees(wil, us, 31002), "pass")

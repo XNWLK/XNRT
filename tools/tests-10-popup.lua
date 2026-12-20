@@ -221,8 +221,10 @@ T.scene("popup: buttons and Pass all take no clicks for half a second after a ne
 
 	-- after the guard, Pass all asks first (tests-12-lootrights.lua), then takes every shown item
 	f.passAll:Click()
-	T.ok("Pass all asks", bob.env.XNRTConfirm:IsShown() and tostring(bob.env.XNRTConfirm.text:GetText()):find("Pass on all 2 items?", 1, true) ~= nil)
-	bob.env.XNRTConfirm.ok:Click()
+	T.ok("Pass all asks in its place", f.ask:IsShown() and tostring(f.ask:GetText()):find("Pass on all 2 items - are you sure?", 1, true) ~= nil, f.ask:GetText())
+	T.ok("no dialog", not (bob.env.XNRTConfirm and bob.env.XNRTConfirm:IsShown()))
+	W.advance(0.6)
+	f.yes:Click()
 	T.check("Pass all: first item", answerOf(bob, u1, "Bob Ray"), "pass")
 	T.check("Pass all: second item", answerOf(bob, u2, "Bob Ray"), "pass")
 	T.check("the popup is closed", #rows(bob), 0)

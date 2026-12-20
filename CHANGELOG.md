@@ -4,6 +4,9 @@
 
 - Loot popup: new tick box in the Loot tab, "Only show loot I can use" (on by default). An item your character cannot use opens no popup: armor types your class cannot wear (cloth for everyone; leather for rogues, druids, hunters, shamans, warriors, paladins; mail for warriors and paladins, hunters and shamans from level 40; plate for warriors and paladins from level 40), weapons your class cannot learn, shields, librams / idols / totems of other classes, and tokens or set items whose tooltip names other classes. XNRT passes on it for you with the note "can't use", so the giver sees why. "My answer" still opens the popup for any item; items the game cannot tell about always show.
 - Test tab: two more fake drops (a warrior plate helm, a mage cloth crown) to try it.
+- "Only show loot I can use": an item your game has not loaded yet (never seen it, so its "Classes: ..." line is not there yet) no longer pops up by mistake. XNRT asks the game for the item and waits for it (at most 3 seconds), then shows the popup, passes "can't use", or shows the popup when it still cannot tell. Several items given out at once each wait on their own and keep their order. Answering by hand ("My answer") meanwhile wins.
+- New `/xnrt usable <item link or id>`: shows what XNRT sees for that item on your character (class, level, item type, the "Classes:" line) and whether you can use it.
+- Loot popup: "Pass all" no longer opens a window. The button itself turns into "are you sure?" Yes / No (Yes and No take clicks after half a second). It turns back into "Pass all" with No, after 5 seconds, or when the items in the popup change.
 
 ## v0.3.6
 

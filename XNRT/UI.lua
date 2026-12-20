@@ -196,6 +196,7 @@ local HELP = {
 	"/xnrt pull [seconds] - pull timer   /xnrt break [minutes] - break (0 stops it)",
 	"/xnrt sort - sort raid groups by class order   /xnrt ground - show / hide the ground markers",
 	"/xnrt lootdebug - what the loot window and the loot rules see (to find problems)",
+	"/xnrt usable <item link or id> - can this character use that item? (what Only show loot I can use sees)",
 	"/xnrt check - buff check   /xnrt ready - ready check",
 	"/xnrt comm - what XNRT sends and receives (to find problems)",
 	"/xnrt minimap - show / hide the minimap button",
@@ -216,6 +217,7 @@ SlashCmdList.XNRT = function(msg)
 	elseif cmd == "check" then X.BuffCheck() for _, l in ipairs(X.BuffCheckLines()) do X.Print(l) end
 	elseif cmd == "ready" then C_PartyInfo.DoReadyCheck()
 	elseif cmd == "comm" then X.CommReport()
+	elseif cmd == "usable" then X.UsableReport(rest)
 	elseif cmd == "minimap" then XNRTDB.settings.minimap.hide = not XNRTDB.settings.minimap.hide UI.UpdateMinimap()
 	elseif cmd == "debug" then XNRTDB.settings.debug = not XNRTDB.settings.debug X.Print("debug " .. (XNRTDB.settings.debug and "on" or "off"))
 	else for _, l in ipairs(HELP) do X.Print(l) end end

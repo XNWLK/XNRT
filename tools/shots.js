@@ -29,15 +29,15 @@ const SHOTS = [
   ['20-loot-many', 'xn-test-bare' + '~Fake item drop'.repeat(10) + '~Loot'],
   ['21-loot-hide-assigned', 'xn-test-bare' + '~Fake item drop'.repeat(10) + '~Loot~Hide assigned'],
   ['22-loot-assist', 'ann-loot-bare'],
-  ['23-loot-pass-all-question', 'tor-loot-bare~Pass all'],
+  ['23-loot-pass-all-question', 'tor-loot-bare~Pass all', 3500], // (the question goes back to Pass all after 5 s)
 ];
 fs.mkdirSync(OUT, { recursive: true });
 const wait = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-for (const [name, hash] of SHOTS.filter(([n]) => !process.argv[2] || n.includes(process.argv[2]))) {
+for (const [name, hash, budget] of SHOTS.filter(([n]) => !process.argv[2] || n.includes(process.argv[2]))) {
   const out = path.join(OUT, name + '.png');
   if (fs.existsSync(out)) fs.unlinkSync(out);
   execFileSync(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
-    '--user-data-dir=' + path.join(os.tmpdir(), 'xnrt-shots-edge'), '--window-size=1280,760', '--virtual-time-budget=20000',
+    '--user-data-dir=' + path.join(os.tmpdir(), 'xnrt-shots-edge'), '--window-size=1280,760', '--virtual-time-budget=' + (budget || 20000),
     '--screenshot=' + out, BASE + '#' + hash], { stdio: 'ignore' });
   for (let i = 0; i < 150 && !fs.existsSync(out); i++) wait(200);
   wait(300);

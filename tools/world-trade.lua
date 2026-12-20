@@ -147,7 +147,5 @@ function W.newPlayer(name, class, opts)
 		local b = side and side[i]
 		if b then local it = W.items[b.id] return it.name, nil, b.count, it.q, true end
 	end
-	-- an item the client has not seen yet: no data (the addon must cope)
-	env.C_Item.RequestLoadItemDataByID = function() end
 	return p
 end

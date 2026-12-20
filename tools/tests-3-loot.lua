@@ -186,7 +186,8 @@ T.scene("loot: several items at once all reach the player", function()
 	T.check("five rows shown", #rows(bob), 5)
 	T.ok("the rest is waiting", tostring(A(bob).UI.lootPopup.more:GetText()):find("2 more items", 1, true) ~= nil)
 	A(bob).UI.lootPopup.passAll:Click()
-	bob.env.XNRTConfirm.ok:Click() -- "Are you sure?" Yes
+	W.advance(0.6)
+	A(bob).UI.lootPopup.yes:Click() -- "are you sure?" Yes
 	T.check("the last two show after passing", #rows(bob), 2)
 end)
 

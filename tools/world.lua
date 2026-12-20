@@ -450,13 +450,46 @@ function W.newPlayer(name, class, opts)
 			if b then local it = W.items[b.id] return {itemID = b.id, stackCount = b.count, hyperlink = W.link(b.id), iconFileID = it and it.icon and ("Interface\\Icons\\" .. it.icon)} end
 		end,
 	}
+	-- [[ item data in this client's cache ]] W.items[id].uncached = true: this client has not seen the item yet (no
+	-- GetItemInfo, the tooltip says "Retrieving item information"); with loadAfter = seconds the data arrives that long
+	-- after the first ask (RequestLoadItemDataByID, GetItemInfo or the tooltip) and ITEM_DATA_LOAD_RESULT (id, true) +
+	-- GET_ITEM_INFO_RECEIVED (id, true) fire; without loadAfter it never arrives. p.loaded[id] = true: this client has it
+	-- already. An id the game does not know: RequestLoadItemDataByID answers ITEM_DATA_LOAD_RESULT (id, false).
+	-- tooltipLate = seconds: the info is there, but the tooltip is not ready until that long after its first read
+	-- ("Retrieving item information"; with tooltipPartial = true: the name only, no "Classes:" line yet).
+	p.loaded, p.asked, p.tipAt, p.loadAsks = {}, {}, {}, 0
+	local function cached(id)
+		local it = W.items[id]
+		return it ~= nil and (not it.uncached or p.loaded[id] == true)
+	end
+	local function request(id, byApi)
+		local it = W.items[id]
+		if byApi then p.loadAsks = p.loadAsks + 1 end
+		if not it then
+			if byApi and not p.asked[id] then
+				p.asked[id] = true
+				W.after(0.1, function() p.asked[id] = nil W.fire(p, "ITEM_DATA_LOAD_RESULT", id, false) end, p)
+			end
+			return
+		end
+		if cached(id) or p.asked[id] or not it.loadAfter then return end
+		p.asked[id] = true
+		W.after(it.loadAfter, function()
+			p.loaded[id], p.asked[id] = true, nil
+			W.fire(p, "ITEM_DATA_LOAD_RESULT", id, true)
+			W.fire(p, "GET_ITEM_INFO_RECEIVED", id, true)
+		end, p)
+	end
 	env.C_Item = {
 		GetItemInfo = function(x)
 			local id = type(x) == "number" and x or tonumber(tostring(x):match("item:(%d+)"))
-			if not id then for i, v in pairs(W.items) do if v.name == x then id = i end end end -- by name, like a cached item
+			if not id then for i, v in pairs(W.items) do if v.name == x and cached(i) then id = i end end end -- by name, like a cached item
 			local it = id and W.items[id]
-			if it and not it.uncached then return it.name, W.link(id), it.q, 60, 0, "", "", 1, it.loc or "", it.icon and ("Interface\\Icons\\" .. it.icon), 0, it.class, it.sub end
+			if it and cached(id) then return it.name, W.link(id), it.q, 60, 0, "", "", 1, it.loc or "", it.icon and ("Interface\\Icons\\" .. it.icon), 0, it.class, it.sub end
+			if id then request(id) end
 		end,
+		IsItemDataCachedByID = function(id) return cached(tonumber(id)) end,
+		RequestLoadItemDataByID = function(id) request(tonumber(id), true) end,
 		-- the type from the client's own item data (known even when not cached): W.items[id] = {..., class, sub, loc}
 		GetItemInfoInstant = function(x)
 			local id = tonumber(x)
@@ -468,14 +501,23 @@ function W.newPlayer(name, class, opts)
 		GetItemCount = function(id) local n = 0 for _, b in ipairs(p.bags) do if b.id == id then n = n + b.count end end return n end,
 	}
 	-- an item's tooltip as data: its name, and "Classes: ..." when W.items[id].classes = "Mage, Paladin, Warrior"
-	-- (an item with uncached = true: not seen by the client yet, the tooltip is still empty)
+	-- (not cached yet, see above: "Retrieving item information")
 	env.ITEM_CLASSES_ALLOWED = "Classes: %s"
+	env.RETRIEVING_ITEM_INFO = "Retrieving item information"
 	env.C_TooltipInfo = {
 		GetItemByID = function(id)
 			local it = W.items[id]
 			if not it then return nil end
-			if it.uncached then return {id = id, lines = {{leftText = "Retrieving item information"}}} end
+			local retrieving = {id = id, lines = {{leftText = "Retrieving item information"}}}
+			if not cached(id) then request(id) return retrieving end
 			local lines = {{leftText = "|cffa335ee" .. it.name .. "|r"}}
+			if it.tooltipLate then
+				p.tipAt[id] = p.tipAt[id] or (W.NOW + it.tooltipLate)
+				if W.NOW < p.tipAt[id] then
+					if it.tooltipPartial then return {id = id, lines = lines} end
+					return retrieving
+				end
+			end
 			if it.classes then lines[#lines + 1] = {leftText = "Classes: " .. it.classes} end
 			return {id = id, lines = lines}
 		end,

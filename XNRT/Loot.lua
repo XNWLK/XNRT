@@ -34,11 +34,26 @@ end
 -- [[ the popup queue ]] items waiting for my answer, oldest first; UILoot.lua shows them
 local queue = {}
 X.lootPopup = queue
-local function popupAdd(u)
-	if not X.Contains(queue, u) then queue[#queue + 1] = u end
-	X.Fire("XNRT_LOOT_POPUP")
+-- the order items were offered to me (the drop order): an item that had to wait first (see "only loot I can use")
+-- still goes in before the ones offered after it
+local offered, offerSeq = {}, 0
+local waits = {} -- [u] = {id, alert, seq, settled} items waiting for their data before the popup / automatic pass
+X.lootWaits = waits
+local function popupAdd(u, quiet)
+	if not X.Contains(queue, u) then
+		local at = #queue + 1
+		local n = offered[u]
+		if n then
+			for i, v in ipairs(queue) do
+				if offered[v] and offered[v] > n then at = i break end
+			end
+		end
+		table.insert(queue, at, u)
+	end
+	if not quiet then X.Fire("XNRT_LOOT_POPUP") end
 end
 local function popupRemove(u)
+	waits[u] = nil
 	local i = X.Contains(queue, u)
 	if i then table.remove(queue, i) X.Fire("XNRT_LOOT_POPUP") end
 end
@@ -47,27 +62,107 @@ X.PopupRemove = popupRemove
 -- character cannot use opens no popup: XNRT passes for me with the note "can't use" (an AN like any answer), so the
 -- giver does not wait for me and sees why. Items I answered already are left alone; "My answer" in the Loot tab still
 -- opens the popup for it. Unknown items (the game cannot tell) always show.
+-- An item this client has not loaded yet (never seen it: no "Classes:" line on its tooltip yet) does not show at once:
+-- XNRT asks the game for it and waits (each item on its own) until its data is there (ITEM_DATA_LOAD_RESULT /
+-- GET_ITEM_INFO_RECEIVED, or a look every 0.5 s), at most 3 s. Then: usable -> the popup (with its sound), not usable
+-- -> the automatic pass, still unknown -> the popup. When the data came while waiting and shows no "Classes:" line,
+-- one more look 0.5 s later (the tooltip can lag behind the item's data). Items whose data is there decide at once.
 X.CANT_USE = "can't use"
-local function hiddenForMe(it)
-	return X.S().lootUsableOnly == true and X.CanUseItem(it.i) == false
+local WAIT_MAX, WAIT_LOOK = 3, 0.5
+local function alertMe()
+	if PlaySound then X.Try(PlaySound, 8959) end
+	if FlashClientIcon then X.Try(FlashClientIcon) end
 end
--- an item given out that waits for my answer: the popup, or the automatic pass; alert = sound and flash with the popup
-local function offer(it, alert)
+-- what an item given out means for me now: "show", "pass" or "wait"
+local function usableVerdict(it, final)
+	if X.S().lootUsableOnly ~= true then return "show" end
+	local v, info = X.CanUseItem(it.i)
+	if v == false then return "pass" end
+	if final or not info or info.ready then return "show" end
+	return "wait"
+end
+-- still waiting for my answer? (not assigned, removed, answered or opened by hand meanwhile)
+local function stillOpen(u)
+	local it = X.lootSession[u]
+	if not it or it.w or not it.go or (it.a and it.a[X.Me()]) or X.Contains(queue, u) then return nil end
+	return it
+end
+local function waitDone(u, how)
+	local w = waits[u]
+	waits[u] = nil
+	local it = stillOpen(u)
+	if not it then return end
+	if how == "pass" then
+		X.Answer(u, "pass", X.CANT_USE)
+	else
+		popupAdd(u)
+		if w and w.alert then alertMe() end
+	end
+end
+local look
+-- a look at a waiting item again after `delay` (one pending look per item: a newer one replaces it)
+local function lookLater(u, w, delay)
+	local token = {}
+	w.token = token
+	X.After(delay, function() if waits[u] == w and w.token == token then look(u, false, true) end end)
+end
+look = function(u, final, timer)
+	local w = waits[u]
+	if not w then return end
+	-- the one more look below is due: only its timer (or the 3 s limit) decides, not another event before it
+	if w.settling and not final and not timer then return end
+	w.settling = nil
+	local it = stillOpen(u)
+	if not it then waits[u] = nil return end
+	local how = usableVerdict(it, final)
+	if how == "show" and not final and not w.settled then
+		-- the data is there now: no "Classes:" line on the first read? look once more, the tooltip may lag behind
+		local _, info = X.CanUseItem(it.i)
+		if info and not info.list and info.tip == "ok" then
+			w.settled, w.settling = true, true
+			lookLater(u, w, WAIT_LOOK)
+			return
+		end
+	end
+	if how == "wait" then lookLater(u, w, WAIT_LOOK) return end
+	waitDone(u, how)
+end
+local function startWait(it, alert)
+	local w = {id = it.i, alert = alert}
+	waits[it.u] = w
+	lookLater(it.u, w, WAIT_LOOK)
+	X.After(WAIT_MAX, function() if waits[it.u] == w then look(it.u, true) end end)
+end
+-- the item's data arrived (or the game says it has none): the items waiting for it look again
+local function dataArrived(id, ok)
+	id = tonumber(X.Plain(id))
+	if not id then return end
+	local list = {}
+	for u, w in pairs(waits) do if w.id == id then list[#list + 1] = u end end
+	for _, u in ipairs(list) do look(u, X.Plain(ok) == false) end
+end
+X.On("ITEM_DATA_LOAD_RESULT", dataArrived)
+X.On("GET_ITEM_INFO_RECEIVED", dataArrived)
+-- an item given out that waits for my answer: the popup, the automatic pass or a short wait for its data; alert = sound
+-- and flash with the popup; quiet = no popup refresh now (after a /reload)
+local function offer(it, alert, quiet)
 	if it.a and it.a[X.Me()] then return end
-	if hiddenForMe(it) then
+	if waits[it.u] or X.Contains(queue, it.u) then return end
+	if not offered[it.u] then offerSeq = offerSeq + 1 offered[it.u] = offerSeq end
+	local how = usableVerdict(it)
+	if how == "pass" then
 		X.Answer(it.u, "pass", X.CANT_USE)
 		return
 	end
-	popupAdd(it.u)
-	if alert then
-		if PlaySound then X.Try(PlaySound, 8959) end
-		if FlashClientIcon then X.Try(FlashClientIcon) end
-	end
+	if how == "wait" then startWait(it, alert) return end
+	popupAdd(it.u, quiet)
+	if alert then alertMe() end
 end
--- opens the popup for an item again, to change my answer
+-- opens the popup for an item again, to change my answer (also one still waiting for its data: no automatic answer then)
 function X.ShowLootPopup(u)
 	local it = X.lootSession[u]
 	if not it or it.w or not it.go then return false end
+	waits[u] = nil
 	popupAdd(u)
 	return true
 end
@@ -84,11 +179,14 @@ X.On("XNRT_LOADED", function()
 	-- popups I had not answered yet come back
 	local open = {}
 	for u, it in pairs(saved) do
-		-- (one I cannot use stays closed: the giver's LS after the reload brings it, and then I pass on it)
-		if it.go and not it.w and not (it.a and it.a[X.Me()]) and not hiddenForMe(it) then open[#open + 1] = it end
+		if it.go and not it.w and not (it.a and it.a[X.Me()]) then open[#open + 1] = it end
 	end
 	table.sort(open, function(a, b) return (a.t or 0) < (b.t or 0) end)
-	for _, it in ipairs(open) do queue[#queue + 1] = it.u end
+	-- the same way as when given out (one not loaded yet waits for its data); one I cannot use stays closed: the giver's
+	-- LS after the reload brings it, and then I pass on it
+	for _, it in ipairs(open) do
+		if usableVerdict(it) ~= "pass" then offer(it, false, true) end
+	end
 	if #queue > 0 then X.After(3, function() X.Fire("XNRT_LOOT_POPUP") end) end
 end)
 
