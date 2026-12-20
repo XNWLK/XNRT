@@ -21,8 +21,8 @@ local ITEMS = {
 	[31014] = {name = "Mage Crown of the Test", q = 4, class = 4, sub = 1, loc = "INVTYPE_HEAD", classes = "Mage"},
 	[31015] = {name = "Totem of the Test", q = 4, class = 4, sub = 9, loc = "INVTYPE_RELIC"},
 	-- the Test tab's fake drops 5 and 6 (Loot.lua X.TEST_ITEMS)
-	[16963] = {name = "Helm of Wrath", q = 4, class = 4, sub = 4, loc = "INVTYPE_HEAD", classes = "Warrior"},
-	[16914] = {name = "Netherwind Crown", q = 4, class = 4, sub = 1, loc = "INVTYPE_HEAD", classes = "Mage"},
+	[278207] = {name = "Ironoak Breastplate", q = 4, class = 4, sub = 4, loc = "INVTYPE_CHEST"},
+	[279032] = {name = "Corrupted Helm of the Sentinel", q = 4, class = 15, sub = 0, loc = "", classes = "Paladin, Rogue, Priest"},
 	-- a real Forever token (Xn's picture, 2026-12-20): "Classes: Paladin, Rogue, Priest", red when you cannot use it
 	[31016] = {name = "Corrupted Helm of the Sentinel", q = 4, class = 15, sub = 0, loc = "", classes = "|cffff2020Paladin, Rogue, Priest|r"},
 }
@@ -196,10 +196,10 @@ T.scene("usable: the tick box, off shows everything, My answer, no second automa
 	row.bis:Click()
 	W.advance(2)
 	T.check("Wil's new answer reaches Xn", answer(xn, leather, "Wil Dark"), "bis")
-	-- Test tab items follow the same rule: drop 5 is Helm of Wrath (plate, Classes: Warrior)
+	-- Test tab items follow the same rule: drop 5 is Ironoak Breastplate (plate), drop 6 the Sentinel helm token
 	for _ = 1, 4 do A(xn).FakeDrop() end
 	local fake = A(xn).FakeDrop()
-	T.check("fake drop 5", fake.n or fake.name, "Helm of Wrath")
+	T.check("fake drop 5", fake.n or fake.name, "Ironoak Breastplate")
 	A(xn).GiveOut(fake)
 	W.advance(3)
 	local u = fake.u
@@ -208,10 +208,10 @@ T.scene("usable: the tick box, off shows everything, My answer, no second automa
 	T.check("Wil too", answer(wil2, u), "pass / can't use")
 	T.ok("War gets the popup", popped(war, u))
 	local crown = A(xn).FakeDrop()
-	T.check("fake drop 6", crown.n or crown.name, "Netherwind Crown")
+	T.check("fake drop 6", crown.n or crown.name, "Corrupted Helm of the Sentinel")
 	A(xn).GiveOut(crown)
 	W.advance(3)
-	T.check("the mage crown: War passes (Classes: Mage)", answer(war, crown.u), "pass / can't use")
+	T.check("the Sentinel token: War passes (Classes: Paladin, Rogue, Priest)", answer(war, crown.u), "pass / can't use")
 	T.check("and so does Wil", answer(wil2, crown.u), "pass / can't use")
 end)
 

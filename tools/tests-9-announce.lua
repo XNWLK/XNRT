@@ -213,7 +213,7 @@ T.scene("announce: the setting turns it off (Loot tab checkbox); test items are 
 	W.advance(3)
 	X.AssignLoot(fake, "Bob Ray")
 	W.advance(1)
-	T.check("test item line", said(xn)[1], "RAID: [Onyxia Tooth Pendant] (test item) has been assigned to Bob Ray for my alt")
+	T.check("test item line", said(xn)[1], "RAID: [Regent's Veil] (test item) has been assigned to Bob Ray for my alt")
 	T.ok("no link in it", not tostring(said(xn)[1]):find("|H", 1, true))
 	-- a real item without a link of its own: the game's link; unknown to the game: [name]
 	local plain = X.AddLootItem({item = 30011, name = "Ring of the Test", q = 4, who = "Xn Xn"})

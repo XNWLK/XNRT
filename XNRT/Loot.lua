@@ -841,13 +841,18 @@ end
 
 -- [[ test items ]] (the Test tab) a made-up drop of a real raid epic; never counts in the history
 X.TEST_ITEMS = {
-	{18404, "Onyxia Tooth Pendant"},
-	{17078, "Sapphiron Drape"},
-	{17067, "Ancient Cornerstone Grimoire"},
-	{17064, "Shard of the Scale"},
-	-- two that not every class can use, to try "Only show loot I can use": a warrior plate set piece, a mage cloth set piece
-	{16963, "Helm of Wrath"},
-	{16914, "Netherwind Crown"},
+	-- real WoW: Forever raid drops (Hyjal Summit, Onyxia), checked on Wowhead Forever 2026-12-20; older items do not load
+	{278550, "Regent's Veil"},               -- cloak, anyone
+	{278208, "Seed of Eternity"},               -- trinket, anyone
+	{278236, "Robe of Withered Boughs"},        -- cloth chest
+	{278229, "Soulrip Staff"},                  -- staff
+	-- not for every class, to try "Only show loot I can use"
+	{278207, "Ironoak Breastplate"},            -- plate chest
+	{279032, "Corrupted Helm of the Sentinel"}, -- token, Classes: Paladin, Rogue, Priest
+	{278237, "Mask of Festering Madness"},      -- leather helm
+	{278251, "Blightbark Hauberk"},             -- mail chest
+	{278217, "Wyr'raendor, the Rotcleaver"},  -- two-handed axe
+	{279033, "Corrupted Helm of the Harbinger"}, -- token, Classes: Warrior, Shaman, Warlock
 }
 local fakeCount = 0
 function X.FakeDrop()
