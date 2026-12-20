@@ -3,8 +3,8 @@
 -- Every answer goes to the whole group, so everyone sees who wants what. "Assign" gives the item to a player: the
 -- popups close, everyone who logs writes the winner into their running log, and the one who has the item opens a trade
 -- with the winner and puts it in (never accepting it for anyone). No rolls.
--- Who may give out, assign and close items for others (X.CanGiveLoot): the raid leader (in a party the party leader)
--- and the master looter (master loot only); the raid's assists too when the raid leader ticks "Assists can give out
+-- Who may give out, assign and close items for others (X.CanGiveLoot): the raid leader (in a party the party leader;
+-- on Forever the master looter is always the leader); the raid's assists too when the raid leader ticks "Assists can give out
 -- and assign" in the Loot tab (off by default).
 -- Messages (over the group channel, X.Send):
 --   GO {u, i, n, q, l, by, test}         an item is given out (only from someone who may give out loot)
@@ -154,21 +154,20 @@ function X.LootAssistsOn()
 	local r = XNRTDB.lootRights
 	return type(r) == "table" and r.by == leader and r.on == true
 end
--- the group leader, the master looter, and (raids only) the assists when the leader allows it
+-- the group leader (on Forever the master looter is always the leader), and (raids only) the assists when allowed
 function X.CanGiveLootName(name)
 	if not name or not IsInGroup() then return false end
 	if name == X.GroupLeaderName() then return true end
-	if X.IsMasterLooterName(name) then return true end
 	return IsInRaid() and X.LootAssistsOn() and X.IsLeadName(name)
 end
 function X.CanGiveLoot()
 	return X.CanGiveLootName(X.Me())
 end
--- "the raid leader or the master looter" (and "an assist" when allowed): for chat lines and tooltips
+-- "the raid leader" (and "or an assist" when allowed): for chat lines and tooltips
 function X.LootGiversText()
-	if not IsInRaid() then return "the party leader or the master looter" end
-	if X.LootAssistsOn() then return "the raid leader, an assist or the master looter" end
-	return "the raid leader or the master looter"
+	if not IsInRaid() then return "the party leader" end
+	if X.LootAssistsOn() then return "the raid leader or an assist" end
+	return "the raid leader"
 end
 -- may I change the tick box? The group leader; out of a group anyone (it is their choice for when they lead)
 function X.CanSetLootAssists()

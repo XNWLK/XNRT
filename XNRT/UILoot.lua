@@ -1,6 +1,6 @@
 -- The Loot tab and the loot popup.
 -- Loot tab: the loot of the running log (else the newest log) and every item given out in this session; pick one to
--- see who answered what. Raid leader / master looter (assists too when the raid leader ticks "Assists can give out and
+-- see who answered what. Raid leader (assists too when the raid leader ticks "Assists can give out and
 -- assign", Loot.lua X.CanGiveLoot): "Give out" (popup to everyone with XNRT), "Give out all" (every item not given
 -- out or assigned yet, at once), "Assign" (pick a player), "Trade" (try the trade with the winner again). Everyone: "My
 -- answer" opens the popup again to change the answer; "Remove" takes the item off my own list (Loot.lua X.RemoveLoot;
@@ -52,7 +52,7 @@ local function liveTip(frame, fn)
 	end)
 	frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
--- " Only the raid leader or the master looter." - red when I may not
+-- " Only the raid leader." - red when I may not
 local function giversLine()
 	local text = " Only " .. X.LootGiversText() .. "."
 	return X.CanGiveLoot() and text or ("|cffff7777" .. text .. "|r")
@@ -240,7 +240,7 @@ local function build(p)
 	end)
 	S.assists:SetPoint("TOPLEFT", 126, -26)
 	liveTip(S.assists, function()
-		local text = "Off: only the raid leader and the master looter (with master loot) can give out, assign and close items for the raid. On: the raid's assists too.\nEveryone with XNRT in the raid follows the raid leader's choice."
+		local text = "Off: only the raid leader can give out, assign and close items for the raid. On: the raid's assists too.\nEveryone with XNRT in the raid follows the raid leader's choice."
 		if not X.CanSetLootAssists() then text = text .. "\n|cffff7777Only the raid leader can change it.|r" end
 		return "Assists can give out and assign", text
 	end)

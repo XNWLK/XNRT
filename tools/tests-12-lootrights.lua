@@ -1,5 +1,5 @@
 -- XNRT test scenes, part 12: who may give out loot, "Give out all", "Pass all" asking first, and "Hide assigned".
--- Giving out, assigning and closing items for the raid is for the raid leader (party leader) and the master looter;
+-- Giving out, assigning and closing items for the raid is for the raid leader (party leader; on Forever also the master looter);
 -- assists only when the raid leader ticks "Assists can give out and assign" in the Loot tab (off by default). The
 -- leader's tick reaches everyone with XNRT (LR, and LS after a /reload or a late join); everyone refuses GO / AS / CX
 -- from players who may not give out loot.
@@ -67,7 +67,7 @@ local function addItems(p, n, from)
 	return out
 end
 
-T.scene("loot rights: off by default - an assist may not give out, assign or close; the master looter may", function()
+T.scene("loot rights: off by default - an assist may not give out, assign or close", function()
 	local ps = group()
 	local xn, ann, bob, cat = ps[1], ps[2], ps[3], ps[4]
 	local X = A(xn)
@@ -81,7 +81,7 @@ T.scene("loot rights: off by default - an assist may not give out, assign or clo
 	T.ok("Bob has the popup", rowFor(bob, "Robe of Unseen Whispers") ~= nil)
 	T.check("Ann's Give out is refused", A(ann).GiveOut({item = 30002, name = "Ashen Greatsword", q = 4}), false)
 	T.check("Ann's Assign is refused", A(ann).AssignLoot(A(ann).lootSession[u], "Ann Lee"), false)
-	T.ok("Ann is told who may", has(table.concat(ann.chat, "\n"), "only the raid leader or the master looter can"))
+	T.ok("Ann is told who may", has(table.concat(ann.chat, "\n"), "only the raid leader can"))
 	-- her messages sent anyway are ignored by everyone
 	A(ann).Send({k = "GO", u = "Ann Lee#1-1", i = 30002, n = "Ashen Greatsword", q = 4, by = "Ann Lee"})
 	A(ann).Send({k = "AS", u = u, w = "Ann Lee", i = 30000, n = "Robe of Unseen Whispers", q = 4, by = "Xn Xn"})
@@ -100,48 +100,25 @@ T.scene("loot rights: off by default - an assist may not give out, assign or clo
 	T.ok("Ann's Give out all is greyed out", not button(ann, "Give out all"):IsEnabled())
 	T.ok("Ann's tick box is greyed out", not button(ann, "Assists can give out and assign"):IsEnabled())
 	T.ok("and not ticked", not button(ann, "Assists can give out and assign"):GetChecked())
-	T.ok("the state line says who gives out", has(screen(ann), "Given out - waiting for answers.") or has(screen(ann), "the raid leader or the master looter"))
+	T.ok("the state line says who gives out", has(screen(ann), "Given out - waiting for answers.") or has(screen(ann), "Only the raid leader"))
 	T.check("her Remove only changes her list", A(ann).LootRemoveKind({u = u, it = A(ann).lootSession[u]}), "openOther")
-	-- master loot with Cat as master looter (not leader, not assist): Cat may
+	-- Forever ties the master looter to the leader: a game saying someone else is master looter gives them nothing
 	W.lootMethod, W.masterLooter = 2, "Cat Fox"
-	T.ok("everyone sees Cat as master looter", X.IsMasterLooterName("Cat Fox") and A(bob).IsMasterLooterName("Cat Fox"))
-	T.ok("Cat sees herself", A(cat).IsMasterLooterName("Cat Fox"))
-	T.ok("Bob is not", not X.IsMasterLooterName("Bob Ray"))
-	T.ok("Cat may give out", A(cat).CanGiveLoot())
-	local it2 = A(cat).GiveOut({item = 30002, name = "Ashen Greatsword", q = 4})
-	T.ok("Cat gives out", it2 ~= false)
-	W.advance(3)
-	T.ok("Bob gets Cat's item", rowFor(bob, "Ashen Greatsword") ~= nil)
-	T.ok("Xn too", A(xn).lootSession[it2.u] ~= nil)
-	T.ok("Cat assigns", A(cat).AssignLoot(A(cat).lootSession[u], "Bob Ray") ~= false)
-	W.advance(3)
-	T.check("Cat's assign counts", X.lootSession[u].w, "Bob Ray")
-	T.check("Bob knows", A(bob).lootSession[u].w, "Bob Ray")
-	T.ok("Ann still may not", not A(ann).CanGiveLoot())
-	-- not master loot any more: Cat may not
-	W.lootMethod = 3
-	T.ok("group loot: Cat may not", not A(cat).CanGiveLoot())
-	T.ok("nobody is master looter", not X.IsMasterLooterName("Cat Fox"))
-	T.check("Cat's give out refused", A(cat).GiveOut({item = 30000, name = "Robe of Unseen Whispers", q = 4}), false)
+	T.ok("Cat (not leader) may not give out", not A(cat).CanGiveLoot())
+	T.check("Cat's give out refused", A(cat).GiveOut({item = 30002, name = "Ashen Greatsword", q = 4}), false)
+	T.ok("Xn still may", X.CanGiveLoot())
 	W.resetLoot()
 end)
 
-T.scene("loot rights: in a party the party leader and the master looter give out", function()
+T.scene("loot rights: in a party only the party leader gives out", function()
 	local ps = group(false)
 	local xn, ann, bob = ps[1], ps[2], ps[3]
 	T.ok("the party leader may", A(xn).CanGiveLoot())
 	T.ok("Ann may not", not A(ann).CanGiveLoot())
 	W.lootMethod, W.masterLooter = 2, "Bob Ray"
-	T.ok("Bob as master looter may (his own view)", A(bob).CanGiveLoot())
-	T.ok("Xn sees Bob as master looter", A(xn).IsMasterLooterName("Bob Ray"))
-	T.ok("Ann sees Bob as master looter", A(ann).IsMasterLooterName("Bob Ray"))
-	T.ok("Ann is not", not A(xn).IsMasterLooterName("Ann Lee"))
-	local it = A(bob).GiveOut({item = 30000, name = "Robe of Unseen Whispers", q = 4})
-	W.advance(3)
-	T.ok("Ann gets Bob's item", rowFor(ann, "Robe of Unseen Whispers") ~= nil)
+	T.ok("Bob (not leader) may not, master looter or not", not A(bob).CanGiveLoot())
 	T.ok("in a party the tooltip names the party leader", has(A(ann).LootGiversText(), "party leader"))
-	T.ok("the item", it ~= false)
-	W.resetLoot()
+		W.resetLoot()
 end)
 
 T.scene("loot rights: the raid leader's tick box reaches the raid; only the leader changes it; reload, late join, new leader", function()
