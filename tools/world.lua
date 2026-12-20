@@ -455,11 +455,30 @@ function W.newPlayer(name, class, opts)
 			local id = type(x) == "number" and x or tonumber(tostring(x):match("item:(%d+)"))
 			if not id then for i, v in pairs(W.items) do if v.name == x then id = i end end end -- by name, like a cached item
 			local it = id and W.items[id]
-			if it then return it.name, W.link(id), it.q, 60, 0, "", "", 1, "", it.icon and ("Interface\\Icons\\" .. it.icon) end
+			if it and not it.uncached then return it.name, W.link(id), it.q, 60, 0, "", "", 1, it.loc or "", it.icon and ("Interface\\Icons\\" .. it.icon), 0, it.class, it.sub end
+		end,
+		-- the type from the client's own item data (known even when not cached): W.items[id] = {..., class, sub, loc}
+		GetItemInfoInstant = function(x)
+			local id = tonumber(x)
+			local it = id and W.items[id]
+			if it and it.class then return id, "", "", it.loc or "", 0, it.class, it.sub end
 		end,
 		GetItemQualityByID = function(id) local it = W.items[id] return it and it.q end,
 		GetItemIconByID = function(id) local it = W.items[id] return it and it.icon and ("Interface\\Icons\\" .. it.icon) end,
 		GetItemCount = function(id) local n = 0 for _, b in ipairs(p.bags) do if b.id == id then n = n + b.count end end return n end,
+	}
+	-- an item's tooltip as data: its name, and "Classes: ..." when W.items[id].classes = "Mage, Paladin, Warrior"
+	-- (an item with uncached = true: not seen by the client yet, the tooltip is still empty)
+	env.ITEM_CLASSES_ALLOWED = "Classes: %s"
+	env.C_TooltipInfo = {
+		GetItemByID = function(id)
+			local it = W.items[id]
+			if not it then return nil end
+			if it.uncached then return {id = id, lines = {{leftText = "Retrieving item information"}}} end
+			local lines = {{leftText = "|cffa335ee" .. it.name .. "|r"}}
+			if it.classes then lines[#lines + 1] = {leftText = "Classes: " .. it.classes} end
+			return {id = id, lines = lines}
+		end,
 	}
 	-- damage meter: W.meter = {sessions = {{id, name, dur, [type] = {{name, class, total, ps}}}}}
 	env.C_DamageMeter = {

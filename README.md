@@ -31,6 +31,8 @@ Type `/xnrt` in the game.
   Everyone sees all answers. Tick **Assists can give out and assign** to let the raid's assists do it too.
 - **Assign** gives the item to a player: it goes into the log, and a trade opens with the item put in.
 - **Hide assigned** keeps a long loot list short; **Pass all** in the popup asks first.
+- **Only show loot I can use** (on by default): items your class cannot wear or use (armor type, weapon type,
+  tokens and set items for other classes) open no popup - XNRT passes for you with the note "can't use".
 
 **History**
 - By team: every raid, every player's attendance, all their items (and what they answered for them), buff check

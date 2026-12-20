@@ -8,7 +8,8 @@
 -- and assign" in the Loot tab (off by default).
 -- Messages (over the group channel, X.Send):
 --   GO {u, i, n, q, l, by, test}         an item is given out (only from someone who may give out loot)
---   AN {u, c, x}                         an answer: c = bis / upgrade / offspec / other / pass, x = the Other text
+--   AN {u, c, x}                         an answer: c = bis / upgrade / offspec / other / pass, x = the Other text (or
+--                                        "can't use" with the automatic pass of "Only show loot I can use")
 --   AS {u, w, i, n, q, l, by, test}      assigned to player w (only from someone who may give out loot)
 --   LQ / LS {items, ar}                  after a /reload or joining: "what is open?" - each giver answers with theirs;
 --                                        the group leader always answers, with ar = the assists tick box
@@ -42,6 +43,27 @@ local function popupRemove(u)
 	if i then table.remove(queue, i) X.Fire("XNRT_LOOT_POPUP") end
 end
 X.PopupRemove = popupRemove
+-- [[ only loot I can use ]] (setting lootUsableOnly, on by default; Usable.lua X.CanUseItem) an item given out that my
+-- character cannot use opens no popup: XNRT passes for me with the note "can't use" (an AN like any answer), so the
+-- giver does not wait for me and sees why. Items I answered already are left alone; "My answer" in the Loot tab still
+-- opens the popup for it. Unknown items (the game cannot tell) always show.
+X.CANT_USE = "can't use"
+local function hiddenForMe(it)
+	return X.S().lootUsableOnly == true and X.CanUseItem(it.i) == false
+end
+-- an item given out that waits for my answer: the popup, or the automatic pass; alert = sound and flash with the popup
+local function offer(it, alert)
+	if it.a and it.a[X.Me()] then return end
+	if hiddenForMe(it) then
+		X.Answer(it.u, "pass", X.CANT_USE)
+		return
+	end
+	popupAdd(it.u)
+	if alert then
+		if PlaySound then X.Try(PlaySound, 8959) end
+		if FlashClientIcon then X.Try(FlashClientIcon) end
+	end
+end
 -- opens the popup for an item again, to change my answer
 function X.ShowLootPopup(u)
 	local it = X.lootSession[u]
@@ -62,7 +84,8 @@ X.On("XNRT_LOADED", function()
 	-- popups I had not answered yet come back
 	local open = {}
 	for u, it in pairs(saved) do
-		if it.go and not it.w and not (it.a and it.a[X.Me()]) then open[#open + 1] = it end
+		-- (one I cannot use stays closed: the giver's LS after the reload brings it, and then I pass on it)
+		if it.go and not it.w and not (it.a and it.a[X.Me()]) and not hiddenForMe(it) then open[#open + 1] = it end
 	end
 	table.sort(open, function(a, b) return (a.t or 0) < (b.t or 0) end)
 	for _, it in ipairs(open) do queue[#queue + 1] = it.u end
@@ -212,7 +235,7 @@ function X.GiveOut(e, log)
 	it.a = it.a or {}
 	if log then e.out, e.by = true, it.by X.LootChanged(log) end
 	X.Send(wire(it, "GO"), nil, 1)
-	if not it.a[X.Me()] then popupAdd(it.u) end
+	offer(it, false)
 	changed()
 	return it
 end
@@ -239,11 +262,15 @@ function X.GiveOutAll(rows)
 	return n
 end
 
+-- Other needs a text; a pass may carry one (the automatic "can't use"); the others never do
 local function validChoice(c, x)
 	if type(c) ~= "string" or not X.CHOICE_NAMES[c] then return nil end
-	if c == "other" then
+	if c == "other" or c == "pass" then
 		x = type(x) == "string" and X.Trim(x:gsub("|", "/")):sub(1, MAX_TEXT) or ""
-		if x == "" then return nil end
+		if x == "" then
+			if c == "other" then return nil end
+			return c, nil
+		end
 		return c, x
 	end
 	return c, nil
@@ -404,11 +431,7 @@ X.commHandlers.GO = function(msg, sender)
 	if not it or it.w then return end
 	it.go = true
 	syncEntry(it)
-	if not it.a[X.Me()] then
-		popupAdd(it.u)
-		if PlaySound then X.Try(PlaySound, 8959) end
-		if FlashClientIcon then X.Try(FlashClientIcon) end
-	end
+	offer(it, true)
 	changed()
 end
 
@@ -482,7 +505,7 @@ X.commHandlers.LS = function(msg, sender)
 					applyWinner(it)
 				else
 					syncEntry(it)
-					if not it.a[X.Me()] then popupAdd(it.u) end
+					offer(it, false)
 				end
 			end
 		end
@@ -822,6 +845,9 @@ X.TEST_ITEMS = {
 	{17078, "Sapphiron Drape"},
 	{17067, "Ancient Cornerstone Grimoire"},
 	{17064, "Shard of the Scale"},
+	-- two that not every class can use, to try "Only show loot I can use": a warrior plate set piece, a mage cloth set piece
+	{16963, "Helm of Wrath"},
+	{16914, "Netherwind Crown"},
 }
 local fakeCount = 0
 function X.FakeDrop()

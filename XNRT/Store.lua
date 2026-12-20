@@ -12,6 +12,7 @@ local DEFAULTS = {
 	announceAssign = true,    -- Assign says "[Item] has been assigned to Name for BiS" in raid / party chat
 	lootAssists = false,      -- raid leader: assists may give out, assign and close loot too (Loot tab tick box; sent to the raid)
 	lootHideAssigned = false, -- Loot tab: rows with a winner are hidden
+	lootUsableOnly = true,    -- loot popup: items my character cannot use open no popup (an automatic pass "can't use")
 	lootPopupPos = nil,     -- the loot popup's top-left corner {left, top} after a drag (UIParent units); nil = top middle
 	markOrder = {8, 7, 6, 5, 4, 3, 2, 1},
 	markModifier = "NONE",    -- NONE (key binding only), ALT, CTRL, SHIFT

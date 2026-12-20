@@ -4,7 +4,8 @@
 -- assign", Loot.lua X.CanGiveLoot): "Give out" (popup to everyone with XNRT), "Give out all" (every item not given
 -- out or assigned yet, at once), "Assign" (pick a player), "Trade" (try the trade with the winner again). Everyone: "My
 -- answer" opens the popup again to change the answer; "Remove" takes the item off my own list (Loot.lua X.RemoveLoot;
--- an open item I gave out closes the raid's popups); "Hide assigned" hides the rows with a winner (saved).
+-- an open item I gave out closes the raid's popups); "Hide assigned" hides the rows with a winner (saved); "Only show
+-- loot I can use" (saved, on by default): items my character cannot use open no popup and pass by themselves (Loot.lua).
 -- The popup is its own window: one row per item given out, BiS / Upgrade / Offspec / Other (needs a text); closing a
 -- row (X) or "Pass all" (asks "Are you sure?" first) counts as pass. It hangs by its top edge (top middle; drag moves
 -- it, right-click on the title puts it back) and its buttons take no clicks for half a second after it shows or its
@@ -149,14 +150,16 @@ local function build(p)
 	add:SetPoint("TOPLEFT", 420, -2)
 	K.Tooltip(add, "Add item", "An item that was not picked up by the log: shift-click it into the box or type it.")
 
-	S.list = K.List(p, 520, 446, 20, function(row, r)
+	S.list = K.List(p, 520, 424, 20, function(row, r)
 		local v = X.LootView(r)
 		row:SetCols(X.ItemIcon(v.id, 16) .. " " .. nameOf(v), v.boss or "", who(v.who), statusOf(v))
 		row:SetSelected((S.selE and r.e == S.selE) or (S.selU ~= nil and r.u == S.selU))
 		row:SetScript("OnClick", function() pick(r) end)
 		itemTip(row, function() return v.link end)
 	end, {{"Item", 200}, {"Boss", 100}, {"Looted by", 96}, {"Status", 120}})
-	S.list:SetPoint("TOPLEFT", 0, -70)
+	-- below the three rows above it (title, tick boxes + "Give out all", "Only show loot I can use"); its column names
+	-- sit just above it
+	S.list:SetPoint("TOPLEFT", 0, -92)
 
 	-- above the picked item (the strip between the top and the item panel, x 530 to 880)
 	S.say = K.Check(p, "Say assigned loot in raid chat", function(v) X.S().announceAssign = v end)
@@ -255,6 +258,19 @@ local function build(p)
 		elseif X.CanGiveLoot() then text = text .. "\nNow: " .. S.openCount .. " item" .. (S.openCount > 1 and "s" or "") .. "." end
 		return "Give out all", text .. giversLine()
 	end)
+	-- the third row: my own popup (everyone, not only the givers). Its own row: the second one has no room left for it
+	-- with the game's font.
+	S.usable = K.Check(p, "Only show loot I can use", function(v)
+		X.S().lootUsableOnly = v
+		UI.Refresh(true)
+	end)
+	S.usable:SetPoint("TOPLEFT", 0, -48)
+	K.Tooltip(S.usable, "Only show loot I can use", "On: an item your class cannot wear or use opens no loot popup for you (armor types you cannot wear, weapons you cannot learn, shields, librams / idols / totems of other classes, tokens and set items for other classes). XNRT passes on it for you with the note \"can't use\", so the giver sees why.\nItems the game cannot tell about always show. \"My answer\" still opens the popup for any item.")
+	S.usableHint = K.Label(p, "", "GameFontDisableSmall")
+	-- at a fixed spot (the label's frame is wider than its text): after the label's text in the game's font
+	S.usableHint:SetPoint("LEFT", S.usable, "LEFT", 176, 0)
+	S.usableHint:SetWidth(340)
+	S.usableHint:SetWordWrap(false)
 end
 
 local function sameSel(r)
@@ -281,6 +297,9 @@ local function refresh(p)
 		end
 	end
 	S.say:SetChecked(X.S().announceAssign and true or false)
+	local usable = X.S().lootUsableOnly == true
+	S.usable:SetChecked(usable)
+	S.usableHint:SetText(usable and "items you cannot use pass by themselves (\"can't use\")" or "every item given out opens your popup")
 	S.hide:SetChecked(hide)
 	S.hide.label:SetText("Hide assigned" .. ((hide and hidden > 0) and ("  |cff999999(" .. hidden .. ")|r") or ""))
 	-- the assists tick box: my own choice when I lead (or am not in a group), else the raid leader's, greyed out
