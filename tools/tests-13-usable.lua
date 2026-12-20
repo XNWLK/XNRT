@@ -23,6 +23,8 @@ local ITEMS = {
 	-- the Test tab's fake drops 5 and 6 (Loot.lua X.TEST_ITEMS)
 	[16963] = {name = "Helm of Wrath", q = 4, class = 4, sub = 4, loc = "INVTYPE_HEAD", classes = "Warrior"},
 	[16914] = {name = "Netherwind Crown", q = 4, class = 4, sub = 1, loc = "INVTYPE_HEAD", classes = "Mage"},
+	-- a real Forever token (Xn's picture, 2026-12-20): "Classes: Paladin, Rogue, Priest", red when you cannot use it
+	[31016] = {name = "Corrupted Helm of the Sentinel", q = 4, class = 15, sub = 0, loc = "", classes = "|cffff2020Paladin, Rogue, Priest|r"},
 }
 for id, it in pairs(ITEMS) do W.items[id] = it end
 
@@ -211,6 +213,17 @@ T.scene("usable: the tick box, off shows everything, My answer, no second automa
 	W.advance(3)
 	T.check("the mage crown: War passes (Classes: Mage)", answer(war, crown.u), "pass / can't use")
 	T.check("and so does Wil", answer(wil2, crown.u), "pass / can't use")
+end)
+
+T.scene("usable: the real Forever token line 'Classes: Paladin, Rogue, Priest'", function()
+	local ps = group()
+	local xn, wil, sha, war, rog = ps[1], ps[2], ps[3], ps[4], ps[5]
+	local u = give(xn, 31016)
+	T.check("warlock passes it", answer(wil, u), "pass / can't use")
+	T.check("shaman passes it", answer(sha, u), "pass / can't use")
+	T.check("warrior passes it", answer(war, u), "pass / can't use")
+	T.ok("rogue sees it", popped(rog, u))
+	T.check("rogue has not answered", answer(rog, u), nil)
 end)
 
 for id in pairs(ITEMS) do W.items[id] = nil end
