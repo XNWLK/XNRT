@@ -6,7 +6,7 @@ local K, UI = X.K, X.UI
 
 local P               -- the panel
 local view = "raid"   -- "raid" or a layout name
-local selected = nil  -- the first player clicked: {g, i, name}
+local selected = nil  -- the first player clicked (name): players may move while one is selected
 local pickedTeam = nil -- the team name picked in the list
 
 local function canMove() return IsInRaid() and X.CanLead() end
@@ -30,7 +30,7 @@ local function editLayout(fn)
 	local groups = {}
 	for i = 1, 8 do groups[i] = X.Copy(l.groups[i] or {}) end
 	fn(groups)
-	X.SaveLayout(l.name, groups)
+	X.SaveLayout(l.name, groups, X.UpdatedSplit(l.split, groups))
 end
 local function removeFrom(groups, name)
 	for g = 1, 8 do
@@ -69,7 +69,7 @@ local function slotClicked(slot, g, i, name, button)
 	end
 	if not selected then
 		if name then
-			selected = {g = g, i = i, name = name}
+			selected = name
 		elseif view ~= "raid" then
 			-- an empty place in a layout: pick a raid member who is not in it yet
 			local l = currentLayout()
@@ -92,25 +92,26 @@ local function slotClicked(slot, g, i, name, button)
 	end
 	local a = selected
 	selected = nil
-	if a.g == g and a.i == i then UI.Refresh(true) return end
-	local function swapIn(groups)
-		local ia = X.Contains(groups[a.g], a.name)
-		if not ia then return false end
-		if name then
-			local ib = X.Contains(groups[g], name)
-			groups[a.g][ia], groups[g][ib] = name, a.name
-		elseif #groups[g] < 5 then
-			table.remove(groups[a.g], ia)
-			table.insert(groups[g], a.name)
-		end
-		return true
-	end
+	if a == name then UI.Refresh(true) return end
 	if view == "raid" then
-		-- the raid as wanted: the two swapped (or the first moved into the empty place)
-		local groups = X.CurrentGroups()
-		if swapIn(groups) then X.ApplyGroups(groups) end
+		X.SwapInRaid(a, name, g)
 	else
-		editLayout(swapIn)
+		editLayout(function(groups)
+			local ga, ia, gb, ib
+			for h = 1, 8 do
+				local at = X.Contains(groups[h], a)
+				if at then ga, ia = h, at end
+				at = name and X.Contains(groups[h], name)
+				if at then gb, ib = h, at end
+			end
+			if not ga then return end
+			if ib then
+				groups[ga][ia], groups[gb][ib] = name, a
+			elseif not name and (ga == g or #groups[g] < 5) then
+				table.remove(groups[ga], ia)
+				table.insert(groups[g], a)
+			end
+		end)
 	end
 	UI.Refresh(true)
 end
@@ -208,10 +209,16 @@ local function build(panel)
 	end)
 	K.Tooltip(P.applyBtn, "Apply to raid", "Moves everyone in the raid into this layout's groups and order (raid leader or assistant). Players not in the layout stay where they are unless they must make room.")
 	P.saveBtn = K.Button(P, "Save as layout", 110, 22, function()
-		K.Ask("Name for this layout", "Layout " .. (#X.Layouts() + 1), false, function(name)
-			name = X.SaveLayout(name, X.CurrentGroups())
-			if name then view = name end
-			UI.Refresh(true)
+		K.Ask("Name for this layout", X.FreeLayoutName(), false, function(name)
+			name = X.Trim(name)
+			local function save()
+				if X.SaveLayout(name, X.CurrentGroups()) then view, selected = name, nil end
+				UI.Refresh(true)
+			end
+			if not X.GetLayout(name) then save() return end
+			K.Ask("There is a layout '" .. name .. "' already. Type yes to replace it:", "", false, function(v)
+				if X.Trim(v):lower() == "yes" then save() else X.Print("the layout was not saved, '" .. name .. "' stays as it was") end
+			end, "Replace")
 		end, "Save")
 	end)
 	P.delBtn = K.Button(P, "Delete", 60, 22, function()
@@ -268,7 +275,7 @@ local function build(panel)
 		K.Menu(self, items)
 	end)
 	P.splitBtn:SetPoint("TOPLEFT", 0, -346)
-	K.Tooltip(P.splitBtn, "Split into two raids", "Makes a layout of two equally strong raids: tanks, healers and damage dealers spread evenly, classes spread, strength balanced from the fight reports in your logs. You stay in raid 1 (groups 1-2), the player you pick leads raid 2 (groups 3-4). Roles: right-click a player.")
+	K.Tooltip(P.splitBtn, "Split into two raids", "Makes a layout of two equally strong raids: tanks, healers and damage dealers spread evenly, classes spread, strength balanced from the fight reports in your logs. You stay in raid 1 (the first groups), the player you pick leads raid 2 (the groups after them). Roles: right-click a player.")
 	P.stopBtn = K.Button(P, "Stop moving", 100, 22, function() X.StopMover() end)
 	P.stopBtn:SetPoint("LEFT", P.splitBtn, "RIGHT", 8, 0)
 	P.splitInfo = K.Label(P, "", "GameFontHighlightSmall")
@@ -383,6 +390,9 @@ local function refresh()
 	end
 	-- groups
 	local groups = groupsShown()
+	local present = false
+	for g = 1, 8 do if selected and X.Contains(groups[g], selected) then present = true end end
+	if not present then selected = nil end
 	for g = 1, 8 do
 		local box = P.boxes[g]
 		for i = 1, 5 do
@@ -390,11 +400,13 @@ local function refresh()
 			local name = groups[g][i]
 			s.name = name
 			s:SetLabel(name and slotText(name, raidMap[name], view == "raid", raidMap) or "|cff444444-|r")
-			s:SetSelected(selected and selected.g == g and selected.i == i)
+			s:SetSelected(name ~= nil and name == selected)
 		end
 	end
 	-- info line
-	if X.MoverBusy() then
+	if X.MoverWaitsFor() then
+		P.info:SetText("|cffffd100Waiting to move players:|r in combat: " .. X.MoverWaitsFor() .. ". It goes on after the fight.")
+	elseif X.MoverBusy() then
 		P.info:SetText("|cffffd100Moving players...|r round " .. X.MoverRound() .. " (stops after " .. X.MOVER_MAX_ROUNDS .. " at most)")
 	elseif view == "raid" then
 		P.info:SetText(inRaid and (GetNumGroupMembers() .. " players in the raid") or "|cff999999You are not in a raid. Pick a layout to plan one.|r")

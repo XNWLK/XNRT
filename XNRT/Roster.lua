@@ -1,6 +1,7 @@
 -- The raid as it is, the class order, saved group layouts, splitting a raid in two, and moving players into place.
 -- Everything here is stored on this computer only: XNRTDB.classOrder = {"WARLOCK", ...} (nil = the default order),
--- XNRTDB.layouts = {[name] = {groups = {[1..8] = {names in order}}, t = when saved, split = {lead2, summary} or nil}}.
+-- XNRTDB.layouts = {[name] = {groups = {[1..8] = {names in order}}, t = when saved, split = {lead2, first2 = first
+-- group of raid 2, summary} or nil}}.
 -- Classes and roles of players come from Store.lua (X.ClassOf, X.RoleOf, X.SetRole).
 local ADDON, X = ...
 
@@ -114,7 +115,13 @@ function X.GetLayout(name)
 	if not l then return nil end
 	return {name = name, groups = l.groups, t = l.t, split = l.split}
 end
--- saves (or overwrites) a layout; groups = {[1..8] = {names}}, at most 5 per group
+-- "Layout 3": the first number no layout has yet
+function X.FreeLayoutName()
+	local n = 1
+	while XNRTDB.layouts["Layout " .. n] do n = n + 1 end
+	return "Layout " .. n
+end
+-- saves (or overwrites) a layout; groups = {[1..8] = {names}}, at most 5 per group; split only for a split raid
 function X.SaveLayout(name, groups, split)
 	name = X.Trim(name or "")
 	if name == "" then return nil end
@@ -124,8 +131,7 @@ function X.SaveLayout(name, groups, split)
 			if #clean[g] < 5 then clean[g][#clean[g] + 1] = n end
 		end
 	end
-	local old = XNRTDB.layouts[name]
-	XNRTDB.layouts[name] = {groups = clean, t = X.Now(), split = split or (old and old.split)}
+	XNRTDB.layouts[name] = {groups = clean, t = X.Now(), split = split}
 	X.Fire("XNRT_LAYOUTS")
 	return name
 end
@@ -194,23 +200,57 @@ function X.PlayerStrength(name)
 	return n > 0 and total / n or nil
 end
 
+-- strength of each player; without a fight report: the average of the others. Returns {[name] = number}, measured
+local function strengths(names)
+	local out, sum, count = {}, 0, 0
+	for _, n in ipairs(names) do
+		local s = X.PlayerStrength(n)
+		out[n] = s
+		if s then sum = sum + s count = count + 1 end
+	end
+	for _, n in ipairs(names) do out[n] = out[n] or (count > 0 and sum / count or 100) end
+	return out, count > 0
+end
+-- what the two halves of a split are made of; raid 2 begins at group `first2`
+local function splitSummary(groups, first2)
+	local names = {}
+	for g = 1, 8 do for _, n in ipairs(groups[g] or {}) do names[#names + 1] = n end end
+	local raid = X.RaidByName()
+	local power, measured = strengths(names)
+	local out = {}
+	for side = 1, 2 do out[side] = {players = 0, tank = 0, healer = 0, damage = 0, power = 0, measured = measured, groups = {}} end
+	for g = 1, 8 do
+		local s = out[g < first2 and 1 or 2]
+		for _, n in ipairs(groups[g] or {}) do
+			local role = X.SplitRole(n, raid)
+			s.players, s[role], s.power = s.players + 1, s[role] + 1, s.power + power[n]
+		end
+		if groups[g] and #groups[g] > 0 then s.groups[#s.groups + 1] = g end
+	end
+	for side = 1, 2 do out[side].power = math.floor(out[side].power + 0.5) end
+	return out
+end
+-- the split of a layout whose groups were changed by hand, worked out again (nil for a layout that is no split)
+function X.UpdatedSplit(split, groups)
+	if not split then return nil end
+	local first2 = split.first2 or 3
+	local lead2
+	for g = first2, 8 do if X.Contains(groups[g], split.lead2) then lead2 = split.lead2 end end
+	return {lead2 = lead2, first2 = first2, summary = splitSummary(groups, first2)}
+end
+
 -- [[ splitting the raid ]] two raids of equal strength: tanks, healers and damage dealers spread evenly, classes spread
--- so both get the class buffs, strength (from the fight reports) balanced. I stay in raid 1 (groups 1-2), `lead2` goes
--- to raid 2 (groups 3-4). Returns the groups and a summary per raid.
+-- so both get the class buffs, strength (from the fight reports) balanced. I stay in raid 1 (from group 1 on), `lead2`
+-- goes to raid 2 (from group 3 on, later when raid 1 needs more groups). Returns the groups, a summary per raid and the
+-- first group of raid 2.
 function X.SplitRaid(names, lead2, me)
 	me = me or X.Me()
 	local raid = X.RaidByName()
-	local known, sum, count = {}, 0, 0
-	for _, n in ipairs(names) do
-		local s = X.PlayerStrength(n)
-		known[n] = s
-		if s then sum = sum + s count = count + 1 end
-	end
-	local average = count > 0 and sum / count or 100
+	local power = strengths(names)
 	local ROLE_ORDER = {tank = 1, healer = 2, damage = 3}
 	local people = {}
 	for _, n in ipairs(names) do
-		people[#people + 1] = {name = n, role = X.SplitRole(n, raid), class = classOf(n, raid) or "?", power = known[n] or average}
+		people[#people + 1] = {name = n, role = X.SplitRole(n, raid), class = classOf(n, raid) or "?", power = power[n]}
 	end
 	table.sort(people, function(a, b)
 		if ROLE_ORDER[a.role] ~= ROLE_ORDER[b.role] then return ROLE_ORDER[a.role] < ROLE_ORDER[b.role] end
@@ -243,30 +283,34 @@ function X.SplitRaid(names, lead2, me)
 		end
 	end
 	local groups = emptyGroups()
-	local summary = {}
+	local first2 = math.max(3, math.ceil(#sides[1].list / 5) + 1)
 	for side = 1, 2 do
 		local list = {}
 		for _, p in ipairs(sides[side].list) do list[#list + 1] = p.name end
 		list = X.SortByClass(list, function(n) return classOf(n, raid) end)
-		local first = side == 1 and 1 or 3
+		local first = side == 1 and 1 or first2
 		for i, n in ipairs(list) do
 			local g = first + math.floor((i - 1) / 5)
 			if g > 8 then break end
 			table.insert(groups[g], n)
 		end
-		local s = sides[side]
-		summary[side] = {players = #s.list, tank = s.roles.tank or 0, healer = s.roles.healer or 0, damage = s.roles.damage or 0,
-			power = math.floor(s.power + 0.5), measured = count > 0}
 	end
-	return groups, summary
+	return groups, splitSummary(groups, first2), first2
 end
 -- the split of the raid now, saved as a layout ("Split 01-15 20:30")
 function X.SaveSplit(lead2)
 	local names = {}
 	for _, m in ipairs(X.Raid()) do names[#names + 1] = m.name end
-	local groups, summary = X.SplitRaid(names, lead2)
-	local name = X.SaveLayout("Split " .. date("%m-%d %H:%M", X.Now()), groups, {lead2 = lead2, summary = summary})
+	local groups, summary, first2 = X.SplitRaid(names, lead2)
+	local name = X.SaveLayout("Split " .. date("%m-%d %H:%M", X.Now()), groups, {lead2 = lead2, first2 = first2, summary = summary})
 	return name, summary
+end
+-- {1, 2, 3} -> "groups 1-3"
+local function groupsText(list)
+	if #list == 0 then return "no group" end
+	if #list == 1 then return "group " .. list[1] end
+	if list[#list] - list[1] == #list - 1 then return "groups " .. list[1] .. "-" .. list[#list] end
+	return "groups " .. table.concat(list, ", ")
 end
 function X.SplitText(split)
 	if not split or not split.summary then return "" end
@@ -274,7 +318,8 @@ function X.SplitText(split)
 	for side = 1, 2 do
 		local s = split.summary[side]
 		local damage = s.damage or s.dps or 0
-		parts[#parts + 1] = "Raid " .. side .. " (groups " .. (side == 1 and "1-2" or "3-4") .. "): " .. s.players .. " players, " ..
+		parts[#parts + 1] = "Raid " .. side
+			.. " (" .. groupsText(s.groups or (side == 1 and {1, 2} or {3, 4})) .. "): " .. s.players .. " players, " ..
 			s.tank .. " tank" .. (s.tank == 1 and "" or "s") .. ", " .. s.healer .. " healer" .. (s.healer == 1 and "" or "s") .. ", " .. damage .. " damage" ..
 			(s.measured and (", about " .. X.Num(s.power) .. " damage+healing per second") or "")
 	end
@@ -296,13 +341,15 @@ end
 --      swap(player, bridge): the player and the other one exchange their raid indexes, the bridge ends where it was.
 --      That player is then locked: they are never moved for the order again.
 -- The player at raid index 1 always stays first in their group, so they are never moved for the order.
--- It always stops: in combat, without raid leader / assist, when the game moved nobody in two rounds, and after at
--- most MAX_ROUNDS rounds - with a plain message saying why.
+-- While somebody fights it waits (COMBAT_WAIT at most) and then goes on by itself.
+-- It always stops: when a fight takes too long, without raid leader / assist, when the game moved nobody in two rounds,
+-- and after at most MAX_ROUNDS rounds - with a plain message saying why.
 local MAX_ROUNDS = 40
 local MAX_MOVES = 10   -- group moves in one round
 local MAX_ORDER = 4    -- order fixes (three swaps each) in one round
 local PAUSE = 0.5      -- seconds after the game's last raid list before the next round
 local NO_ANSWER = 4    -- seconds to wait for a raid list at most
+local COMBAT_WAIT = 2 -- minutes to wait for a fight to end
 local mover = nil
 local lastRounds = 0 -- rounds of the last run (for the info line and tests)
 X.MOVER_MAX_ROUNDS = MAX_ROUNDS
@@ -500,6 +547,23 @@ local function finish(r)
 end
 
 local round
+-- somebody fights: look again every second, give up after COMBAT_WAIT
+local function waitForCombat(who)
+	if not mover.combatSince then
+		mover.combatSince = GetTime()
+		X.Print("waiting with moving players: in combat: " .. who .. ". It goes on by itself after the fight (" .. COMBAT_WAIT ..
+			" minutes at most, Stop moving cancels it).")
+	elseif GetTime() - mover.combatSince >= COMBAT_WAIT * 60 then
+		stopMover("stopped moving players: after " .. COMBAT_WAIT .. " minutes still in combat: " .. who .. ". Try again after the fight.")
+		return
+	end
+	local changed = mover.fighters ~= who
+	mover.fighters = who
+	local token = {}
+	mover.waiting = token
+	X.After(1, function() if mover and mover.waiting == token then round() end end)
+	if changed then X.Fire("XNRT_MOVER") end
+end
 -- waits for the game's next raid list (or a few seconds if none comes), then the next round
 local function wait()
 	local token = {}
@@ -514,7 +578,8 @@ function round()
 	if not IsInRaid() then stopMover("stopped moving players: you are not in a raid") return end
 	if not X.CanLead() then stopMover("stopped moving players: you need to be raid leader or assistant") return end
 	local who = fighting()
-	if who then stopMover("stopped moving players: somebody is in combat (" .. who .. "). Try again after the fight.") return end
+	if who then waitForCombat(who) return end
+	mover.combatSince, mover.fighters = nil, nil
 	local r = readRoster()
 	-- nothing changed since the moves were sent: maybe the game is slow, so wait once more without sending anything;
 	-- the second time the game is not moving anyone
@@ -551,8 +616,6 @@ end)
 function X.ApplyGroups(target)
 	if not IsInRaid() then X.Print("you are not in a raid") return false end
 	if not X.CanLead() then X.Print("you need to be raid leader or assistant to move players") return false end
-	local who = fighting()
-	if who then X.Print("not now: somebody is in combat (" .. who .. ")") return false end
 	local clean, want = emptyGroups(), {}
 	for g = 1, 8 do
 		for _, n in ipairs(target[g] or {}) do
@@ -564,13 +627,59 @@ function X.ApplyGroups(target)
 	return true
 end
 function X.MoverBusy() return mover ~= nil end
+-- who the mover waits for (they are in combat), or nil
+function X.MoverWaitsFor() return mover and mover.fighters end
 -- the round now (or of the last run)
 function X.MoverRound() return mover and mover.round or lastRounds end
 function X.StopMover() stopMover("stopped moving players") end
 
 -- sorts every raid group by the class order, nobody changes group
+-- (while players are being moved: the groups they are on the way to)
 function X.SortRaidGroups()
-	return X.ApplyGroups(X.SortedGroups(X.CurrentGroups()))
+	return X.ApplyGroups(X.SortedGroups(mover and mover.target or X.CurrentGroups()))
+end
+-- two players change places, or (without b) a goes into group g. While players are being moved, the change goes into
+-- the order the mover is working on.
+function X.SwapInRaid(a, b, g)
+	local r = readRoster()
+	for _, n in ipairs({a, b}) do
+		if not r.byName[n] then X.Print(X.Short(n) .. " is not in the raid any more") return false end
+	end
+	local groups = mover and mover.target or X.CurrentGroups()
+	local function groupOf(n)
+		if not mover or mover.want[n] then return mover and mover.want[n] or r.byName[n].group end
+		-- joined after the mover started: they belong where they are
+		local at = r.byName[n].group
+		if #groups[at] >= 5 then return nil end
+		table.insert(groups[at], n)
+		mover.want[n] = at
+		return at
+	end
+	local ga = groupOf(a)
+	local gb = g
+	if b then gb = groupOf(b) end
+	if not ga or not gb or (not b and gb ~= ga and #groups[gb] >= 5) then
+		X.Print("still moving players: try that change again when it is done")
+		return false
+	end
+	if ga == gb and (a == r.first or b == r.first) then
+		X.Print(X.Short(r.first) .. " is at the top of the raid list and always stays first in their group, so nobody was moved")
+		return false
+	end
+	local ia = X.Contains(groups[ga], a)
+	if b then
+		local ib = X.Contains(groups[gb], b)
+		groups[ga][ia], groups[gb][ib] = b, a
+	else
+		table.remove(groups[ga], ia)
+		table.insert(groups[gb], a)
+	end
+	if not mover then return X.ApplyGroups(groups) end
+	mover.want[a] = gb
+	if b then mover.want[b] = ga end
+	mover.locked = {} -- places changed: everyone may be moved for the order once more
+	X.Print("still moving players: " .. (b and (X.Short(a) .. " and " .. X.Short(b) .. " change places") or (X.Short(a) .. " goes to group " .. gb)) .. " on the way")
+	return true
 end
 -- puts everyone in a saved layout's groups, in its order (sorted by class order inside each group with sortInside)
 function X.ApplyLayout(layout, sortInside)

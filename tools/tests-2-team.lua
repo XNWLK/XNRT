@@ -133,17 +133,18 @@ T.scene("team: a layout applied when every group is full (needs swaps), 20 and 4
 	end
 end)
 
-T.scene("team: combat stops the mover", function()
+T.scene("team: combat holds the mover", function()
 	local ps = T.world(T.raidOf(20, {"Xn Xn:WARLOCK"}, 3))
 	local X = A(ps[1])
 	W.makeGroup(T.names(ps))
 	W.advance(3)
-	-- not even started while somebody fights
+	-- nothing is sent while somebody fights
 	ps[7].combat = true
 	W.commands = 0
-	T.check("refused in combat", X.SortRaidGroups(), false)
+	T.check("taken, but waiting", X.SortRaidGroups(), true)
 	T.check("nothing sent", W.commands, 0)
 	T.ok("says why", chat(ps[1]):find("in combat", 1, true) ~= nil)
+	X.StopMover()
 	ps[7].combat = false
 	-- started, then a pull
 	local all = {}
@@ -152,10 +153,12 @@ T.scene("team: combat stops the mover", function()
 	T.ok("moving", X.MoverBusy())
 	ps[12].combat = true
 	W.advance(10)
-	T.ok("stopped", not X.MoverBusy())
-	T.ok("says somebody is in combat", chat(ps[1]):find("stopped moving players: somebody is in combat", 1, true) ~= nil, chat(ps[1]))
+	T.ok("says who is in combat", chat(ps[1]):find("in combat: P12 Test", 1, true) ~= nil, chat(ps[1]))
 	local after = W.commands
 	W.advance(30)
+	T.check("no moves during the fight", W.commands, after)
+	W.advance(100)
+	T.ok("given up when the fight goes on", not X.MoverBusy())
 	T.check("no moves after the stop", W.commands, after)
 end)
 

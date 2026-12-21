@@ -134,7 +134,7 @@ X.On("XNRT_BREAK", function()
 		breakBar.text:SetPoint("CENTER")
 		breakBar:SetScript("OnUpdate", function(self)
 			local left = X.breakEnds and (X.breakEnds - GetTime())
-			if not left or left <= 0 then X.breakEnds = nil self:Hide() return end
+			if not left or left <= 0 then self:Hide() return end -- Tools.lua says that it is over
 			self.text:SetText("Break  " .. X.Clock(left))
 		end)
 	end
@@ -194,7 +194,7 @@ local HELP = {
 	"/xnrt - open the window",
 	"/xnrt start - start a log   /xnrt stop - stop the log",
 	"/xnrt pull [seconds] - pull timer   /xnrt break [minutes] - break (0 stops it)",
-	"/xnrt sort - sort raid groups by class order   /xnrt ground - show / hide the ground markers",
+	"/xnrt sort - sort raid groups by class order (/xnrt sort stop: stop moving players)   /xnrt ground - show / hide the ground markers",
 	"/xnrt lootdebug - what the loot window and the loot rules see (to find problems)",
 	"/xnrt usable <item link or id> - can this character use that item? (what Only show loot I can use sees)",
 	"/xnrt check - buff check   /xnrt ready - ready check",
@@ -213,7 +213,7 @@ SlashCmdList.XNRT = function(msg)
 	elseif cmd == "stop" then X.StopLog()
 	elseif cmd == "pull" then X.Pull(rest ~= "" and rest or 10)
 	elseif cmd == "break" then X.Break(rest ~= "" and rest or 5)
-	elseif cmd == "sort" then X.SortRaidGroups()
+	elseif cmd == "sort" then if rest:lower() == "stop" then X.StopMover() else X.SortRaidGroups() end
 	elseif cmd == "check" then X.BuffCheck() for _, l in ipairs(X.BuffCheckLines()) do X.Print(l) end
 	elseif cmd == "ready" then C_PartyInfo.DoReadyCheck()
 	elseif cmd == "comm" then X.CommReport()

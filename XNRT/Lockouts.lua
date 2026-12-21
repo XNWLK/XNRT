@@ -34,9 +34,30 @@ function X.MyLockouts()
 	return out
 end
 
+-- the same lockouts? The end time is worked out from "seconds left" at every reading, so it differs a little
+local function sameLocks(a, b)
+	if #a ~= #b then return false end
+	for i, l in ipairs(a) do
+		local m = b[i]
+		if l.raid ~= m.raid or l.done ~= m.done or l.total ~= m.total or math.abs(l.ends - m.ends) > 600 then return false end
+	end
+	return true
+end
+local sent             -- what this group has heard from me: {[name] = locks}
+local newListener = false -- somebody with XNRT joined since
+local function changed(mine)
+	for name, locks in pairs(mine) do
+		if not sameLocks(locks, current(sent and sent[name])) then return true end
+	end
+	return false -- a lock that ran out is no news: everyone sees its end time
+end
 local function share()
 	if not X.S().shareLockouts or not X.GroupChannel() then return end
-	X.Send({k = "LK", chars = X.MyLockouts()}, nil, 3)
+	local mine = X.MyLockouts()
+	if next(mine) == nil or not (newListener or changed(mine)) then newListener = false return end
+	newListener = false
+	sent = X.Copy(mine)
+	X.Send({k = "LK", chars = mine}, nil, 3)
 end
 X.ShareLockouts = share
 
@@ -55,8 +76,15 @@ end
 X.On("UPDATE_INSTANCE_INFO", update)
 X.On("PLAYER_ENTERING_WORLD", function() X.After(8, function() X.Try(RequestRaidInfo) end) end)
 X.On("BOSS_KILL", function() X.After(5, function() X.Try(RequestRaidInfo) end) end)
--- someone joins: they get mine with my next hello-time share
-X.On("GROUP_ROSTER_UPDATE", function() X.Debounce("sharelocks", 8, share) end)
+-- I join a group, or somebody with XNRT does: they get mine
+X.On("GROUP_ROSTER_UPDATE", function()
+	if not IsInGroup() then sent, newListener = nil, false return end
+	if not sent then X.Debounce("sharelocks", 8, share) end
+end)
+X.On("XNRT_PEER_JOINED", function()
+	newListener = true
+	X.Debounce("sharelocks", 8, share)
+end)
 
 X.commHandlers.LK = function(msg, sender)
 	if not X.InMyGroup(sender) or type(msg.chars) ~= "table" then return end
