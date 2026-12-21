@@ -386,7 +386,10 @@ local function fillAll(id)
 	for _, it in pairs(X.lootSession) do if not id or it.i == id then any = fillItem(it) or any end end
 	for _, log in pairs(XNRTDB.logs) do
 		for _, e in ipairs(log.loot or {}) do
-			if not e.test and e.item and (not id or e.item == id) then any = fillEntry(e) or any end
+			-- (only a missing name: filling in every missing link, imported logs have none, would make the logs look
+			-- edited to the account sync)
+			local blank = e.name == nil or e.name == "item " .. tostring(e.item)
+			if blank and not e.test and e.item and (not id or e.item == id) then any = fillEntry(e) or any end
 		end
 	end
 	if any then X.LootChanged() X.Fire("XNRT_LOOT") end

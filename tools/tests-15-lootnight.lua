@@ -360,6 +360,11 @@ T.scene("lootnight: an item typed by its id gets its name once the game knows it
 	xn = W.reload(xn)
 	W.advance(10)
 	T.check("filled in after a login", A(xn).ActiveLog().loot[1].name, "Never Seen Blade")
+	-- an entry with a name but no link (an imported log) stays as it is: the account sync would take it for an edit
+	A(xn).ActiveLog().loot[1].link = nil
+	xn = W.reload(xn)
+	W.advance(10)
+	T.check("a named entry is not touched", A(xn).ActiveLog().loot[1].link, nil)
 end)
 
 T.scene("lootnight: a late joiner gets the rights and the open item within seconds, then the assigned ones", function()
