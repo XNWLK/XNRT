@@ -254,6 +254,7 @@ T.scene("buffs: offline and unreadable players are never ready", function()
 	ps[2].farAway = nil
 	X.BuffCheck()
 	T.ok("Ann is here without buffs", not X.lastBuffCheck.list[2].unknown and #X.lastBuffCheck.list[2].missing > 0)
+	buffed(ps)
 	-- nobody
 	for _, p in ipairs(ps) do p.combat = true end
 	X.BuffCheck()
