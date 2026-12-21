@@ -240,7 +240,7 @@ local function build(panel)
 		box.title:SetPoint("TOPLEFT", 6, -4)
 		box.slots = {}
 		for i = 1, 5 do
-			local s = K.Flat(box, 144, 18)
+			local s = K.Flat(box, 144, 18, true)
 			s:SetPoint("TOPLEFT", 4, -18 - (i - 1) * 20)
 			s:SetScript("OnClick", function(self, button) slotClicked(self, g, i, self.name, button) end)
 			box.slots[i] = s

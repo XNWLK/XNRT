@@ -293,6 +293,7 @@ function W.newPlayer(name, class, opts)
 	env.UnitClass = function(u) local q = unitPlayer(u) if q then return q.class, q.class end end
 	env.UnitClassBase = env.UnitClass
 	env.UnitLevel = function(u) local q = unitPlayer(u) return q and q.level or 0 end
+	env.UnitIsVisible = function(u) local q = unitPlayer(u) return q ~= nil and not q.farAway end
 	env.UnitIsConnected = function(u) local q = unitPlayer(u) return q and q.online end
 	env.UnitAffectingCombat = function(u) local q = unitPlayer(u) return q and q.combat or false end
 	env.UnitIsDeadOrGhost = function(u) local n = unitName(u) return W.npcs and W.npcs[n] and W.npcs[n].dead or false end

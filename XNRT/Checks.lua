@@ -35,6 +35,8 @@ local function buffsOf(unit)
 		local name = X.Plain(aura.name)
 		if name then out[#out + 1] = name else return nil end -- hidden (combat): unknown
 	end
+	-- too far away the game shows no buffs at all
+	if #out == 0 and not UnitIsVisible(unit) then return nil end
 	return out
 end
 

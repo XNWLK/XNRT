@@ -247,6 +247,13 @@ T.scene("buffs: offline and unreadable players are never ready", function()
 	X.BuffCheck()
 	T.ok("Ann could not be read", X.lastBuffCheck.list[2].unknown and #X.lastBuffCheck.list[2].missing == 0)
 	xn.env.C_UnitAuras.GetAuraDataByIndex = real
+	-- too far away: the game shows no buffs of theirs; next to me without a buff they do miss everything
+	ps[2].auras, ps[2].farAway = {}, true
+	X.BuffCheck()
+	T.ok("Ann is far away: not checked", X.lastBuffCheck.list[2].unknown and #X.lastBuffCheck.list[2].missing == 0)
+	ps[2].farAway = nil
+	X.BuffCheck()
+	T.ok("Ann is here without buffs", not X.lastBuffCheck.list[2].unknown and #X.lastBuffCheck.list[2].missing > 0)
 	-- nobody
 	for _, p in ipairs(ps) do p.combat = true end
 	X.BuffCheck()
