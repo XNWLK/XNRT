@@ -24,7 +24,10 @@
 --     sync gives every account every such note and removes those logs everywhere (never a running one), so a deleted
 --     log does not come back. A copy imported again AFTER it was deleted (log.imported later than the note) stays,
 --     and then the note is dropped everywhere: that log lives again.
---   Team names: the list of the account with the most names first, then every other name not in it yet.
+--   Team names: the list of the account with the most names first, then every other name not in it yet. A name removed
+--     or renamed leaves a dated note (XNRTDB.teamNotes[name] = {t = when, gone = true, to = the new name}), a name added
+--     by hand one without `gone` (XNRT/Store.lua); for each name the newest note of all accounts counts. A gone name
+--     leaves every list, and logs that still have the old name of a renamed team get the new one.
 --   Characters (XNRTDB.chars, "my characters", with their raid lockouts) and lockouts: by character, the newest
 --     reading wins (chars[name].t; for lockouts, a character of yours goes by its chars record, others by lockouts.t), so
 --     every account sees the lockouts of all your alts. Classes and roles: union; when two accounts disagree the
@@ -39,10 +42,10 @@
 SYNC = {out = {}, dbs = {}, report = {}}
 local function say(s) SYNC.report[#SYNC.report + 1] = s end
 
-local function copy(t)
-	if type(t) ~= "table" then return t end
+-- copies one level only: logs are big, so every account's new data shares them; nothing below changes a shared table
+local function shallow(t)
 	local o = {}
-	for k, v in pairs(t) do o[k] = copy(v) end
+	for k, v in pairs(t) do o[k] = v end
 	return o
 end
 local function count(t) local n = 0 for _ in pairs(type(t) == "table" and t or {}) do n = n + 1 end return n end
@@ -65,8 +68,10 @@ end
 local function running(log) return log.stopped == nil end
 
 -- a fingerprint of a log (without its id, which may differ per account): numbers rounded so that the game writing the
--- file again does not count as a change
+-- file again does not count as a change. tools/sync-accounts.js brings a faster HOST_FINGERPRINT that must give exactly the
+-- same text (tools/check-sync.js compares them); the ones saved in XNRTDB.sync stay valid only while this never changes
 local function fingerprint(log)
+	if HOST_FINGERPRINT then return HOST_FINGERPRINT(log) end
 	local out = {}
 	local function walk(v)
 		local t = type(v)
@@ -113,7 +118,7 @@ end
 -- [[ 1. read every account ]]
 local accts = {}
 for i, a in ipairs(ACCTS) do
-	local db = type(a.db) == "table" and copy(a.db) or nil
+	local db = type(a.db) == "table" and shallow(a.db) or nil
 	local note
 	if not db then
 		db = {version = 3}
@@ -123,13 +128,14 @@ for i, a in ipairs(ACCTS) do
 		local old = db
 		db = {settings = old.settings, chars = old.chars, lockouts = old.lockouts}
 		if type(db.settings) == "table" then
+			db.settings = shallow(db.settings)
 			for _, k in ipairs({"reminder", "invite", "historyRecent", "assignmentCheck", "pullFlash", "tab"}) do db.settings[k] = nil end
 		end
 		db.version = 3
 		note = "XNRT 0.2 data turned into 0.3 data (as the addon does at the next login)"
 	end
-	for _, k in ipairs({"logs", "teamNames", "classes", "roles", "chars", "lockouts", "deletedLogs"}) do
-		if type(db[k]) ~= "table" then db[k] = {} end
+	for _, k in ipairs({"logs", "teamNames", "classes", "roles", "chars", "lockouts", "deletedLogs", "teamNotes"}) do
+		db[k] = type(db[k]) == "table" and shallow(db[k]) or {}
 	end
 	accts[i] = {label = a.label, db = db, had = type(a.db) == "table", note = note,
 		last = type(db.sync) == "table" and type(db.sync.logs) == "table" and db.sync.logs or {}}
@@ -149,7 +155,7 @@ for _, a in ipairs(accts) do
 end
 
 -- [[ 3. every copy of every log ]]
-local copies = {}   -- [key] = {{acct, id, log, changed}}
+local copies = {}   -- [key] = {{acct, id, log, print, changed}}
 local order = {}    -- keys in a fixed order
 local runningOn = {} -- [acct index] = {[key] = id}
 for ai, a in ipairs(accts) do
@@ -166,7 +172,8 @@ for ai, a in ipairs(accts) do
 				local mine = false
 				for _, c in ipairs(list) do if c.acct == ai then mine = true end end
 				if not mine then -- (the same log twice on one account: the first one by id counts, the other stays as it is)
-					list[#list + 1] = {acct = ai, id = id, log = log, changed = a.last[key] ~= fingerprint(log)}
+					local print = fingerprint(log)
+					list[#list + 1] = {acct = ai, id = id, log = log, print = print, changed = a.last[key] ~= print}
 				end
 			end
 		end
@@ -181,7 +188,26 @@ end
 local function idTomb(id) return tombs["id:" .. tostring(id)] end
 
 -- [[ 4. the winner of each log ]]
-local winners = {} -- [key] = log
+-- the newest note of each team name; on the same second "added" counts
+local teamNotes = {}
+for _, a in ipairs(accts) do
+	for name, note in pairs(a.db.teamNotes) do
+		if type(name) == "string" and type(note) == "table" and type(note.t) == "number" then
+			local have = teamNotes[name]
+			if not have or note.t > have.t or (note.t == have.t and have.gone and not note.gone) then teamNotes[name] = note end
+		end
+	end
+end
+local function teamGone(name) return teamNotes[name] ~= nil and teamNotes[name].gone == true end
+-- a renamed team's name today (renamed twice: the last one)
+local function teamToday(name)
+	for _ = 1, 20 do
+		if not (teamGone(name) and type(teamNotes[name].to) == "string") then break end
+		name = teamNotes[name].to
+	end
+	return name
+end
+local winners = {} -- [key] = {log, print}
 for _, key in ipairs(order) do
 	if not tombs[key] then
 		local list = copies[key]
@@ -190,13 +216,21 @@ for _, key in ipairs(order) do
 		if #pool == 0 then pool = list end
 		local best = pool[1]
 		for i = 2, #pool do if better(pool[i], best) then best = pool[i] end end
-		local w = copy(best.log)
-		if w.team == nil then
+		local team = best.log.team
+		if team == nil then
 			for _, c in ipairs(pool) do
-				if type(c.log.team) == "string" and c.log.team ~= "" then w.team = c.log.team break end
+				local t = c.log.team
+				if type(t) == "string" and t ~= "" and (not teamGone(t) or teamToday(t) ~= t) then team = t break end
 			end
 		end
-		winners[key] = w
+		if type(team) == "string" then team = teamToday(team) end
+		local w, print = best.log, best.print
+		if team ~= w.team then
+			w = shallow(w)
+			w.team = team
+			print = fingerprint(w)
+		end
+		winners[key] = {log = w, print = print}
 	end
 end
 
@@ -210,7 +244,7 @@ end)
 local teamNames, seenTeam = {}, {}
 for _, a in ipairs(teamOrder) do
 	for _, n in ipairs(a.db.teamNames) do
-		if type(n) == "string" and not seenTeam[n] then seenTeam[n] = true teamNames[#teamNames + 1] = n end
+		if type(n) == "string" and not seenTeam[n] and not teamGone(n) then seenTeam[n] = true teamNames[#teamNames + 1] = n end
 	end
 end
 local classes, roles, chars, lockouts = {}, {}, {}, {}
@@ -236,6 +270,8 @@ for _, a in ipairs(accts) do labels[#labels + 1] = a.label end
 local tombList = {} -- the notes every account keeps
 for key, tomb in pairs(tombs) do tombList[#tombList + 1] = {key = key, id = tomb.id, d = tomb.d} end
 table.sort(tombList, function(x, y) return x.key < y.key end)
+local goneTeams = {} -- and the notes of the team names that are gone (an added name is on every list now)
+for name, note in pairs(teamNotes) do if note.gone then goneTeams[name] = note end end
 for ai, a in ipairs(accts) do
 	local db = a.db
 	local before = count(db.logs)
@@ -260,35 +296,41 @@ for ai, a in ipairs(accts) do
 	-- every other log as it won
 	local prints = {}
 	for _, key in ipairs(order) do
-		local w = winners[key]
+		local w = winners[key] and winners[key].log
 		if w and not runningOn[ai][key] then
 			local id = here[key]
 			if id and db.logs[id] then
-				if fingerprint(db.logs[id]) ~= fingerprint(w) then updated = updated + 1 end
+				for _, c in ipairs(copies[key]) do
+					if c.acct == ai and c.print ~= winners[key].print then updated = updated + 1 end
+				end
 			else
 				id = w.id or key
 				while db.logs[id] do id = id .. "s" end
 				added = added + 1
 			end
-			local log = copy(w)
-			log.id = id
+			local log = w
+			if log.id ~= id then
+				log = shallow(w)
+				log.id = id
+			end
 			db.logs[id] = log
-			prints[key] = fingerprint(log)
+			prints[key] = winners[key].print -- (the id is not part of it)
 		end
 	end
 	for key in pairs(runningOn[ai]) do kept = kept + 1 end
 	-- the other lists
-	db.teamNames = copy(teamNames)
+	db.teamNames = teamNames
+	db.teamNotes = next(goneTeams) and goneTeams or nil
 	local newChars, newLocks = 0, 0
-	for n, c in pairs(chars) do if not db.chars[n] then newChars = newChars + 1 end db.chars[n] = copy(c) end
-	for n, e in pairs(lockouts) do if not db.lockouts[n] then newLocks = newLocks + 1 end db.lockouts[n] = copy(e) end
+	for n, c in pairs(chars) do if not db.chars[n] then newChars = newChars + 1 end db.chars[n] = c end
+	for n, e in pairs(lockouts) do if not db.lockouts[n] then newLocks = newLocks + 1 end db.lockouts[n] = e end
 	for n, c in pairs(classes) do if db.classes[n] == nil then db.classes[n] = c end end
 	for n, r in pairs(roles) do if db.roles[n] == nil then db.roles[n] = r end end
 	local dl = {}
 	for _, t in ipairs(tombList) do
 		local id = t.id
 		while dl[id] do id = id .. "d" end
-		dl[id] = copy(t.d)
+		dl[id] = t.d
 	end
 	db.deletedLogs = dl
 	db.sync = {at = NOW, label = a.label, accounts = labels, logs = prints}
@@ -309,6 +351,7 @@ end
 local function value(v, indent, out)
 	local t = type(v)
 	if t == "table" then
+		if next(v) == nil then out[#out + 1] = "{\n" .. indent .. "}" return end
 		-- a list part (1, 2, 3 ...) as values only, as the game writes it; the other keys after it
 		local n = 0
 		while v[n + 1] ~= nil do n = n + 1 end
@@ -342,9 +385,34 @@ local function value(v, indent, out)
 	elseif t == "boolean" then out[#out + 1] = tostring(v)
 	else out[#out + 1] = "nil" end
 end
+local logTexts = {} -- [log] = its text: the accounts share most logs, each is written out once
+local function logValue(log)
+	if not logTexts[log] then
+		local out = {}
+		value(log, "\t\t", out)
+		logTexts[log] = table.concat(out)
+	end
+	return logTexts[log]
+end
 for i, db in ipairs(SYNC.dbs) do
-	local out = {"\nXNRTDB = "}
-	value(db, "", out)
+	local out = {"\nXNRTDB = {\n"}
+	for _, k in ipairs(sortedKeys(db)) do
+		out[#out + 1] = "\t" .. key(k) .. " = "
+		if k == "logs" then
+			out[#out + 1] = "{\n"
+			for _, id in ipairs(sortedKeys(db.logs)) do
+				local log = db.logs[id]
+				out[#out + 1] = "\t\t" .. key(id) .. " = "
+				if type(log) == "table" then out[#out + 1] = logValue(log) else value(log, "\t\t", out) end
+				out[#out + 1] = ",\n"
+			end
+			out[#out + 1] = "\t}"
+		else
+			value(db[k], "\t", out)
+		end
+		out[#out + 1] = ",\n"
+	end
+	out[#out + 1] = "}"
 	out[#out + 1] = "\n"
 	SYNC.out[i] = table.concat(out)
 end
