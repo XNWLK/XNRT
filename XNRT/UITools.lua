@@ -1,5 +1,5 @@
 -- Tools tab: buff and consumable checks, pull / break timers and mouseover marks, ground markers, loot rules, lockouts,
--- who has XNRT. The ground marker buttons live in their own small window (secure buttons must never be inside the main
+-- who has XNRT, settings. The ground marker buttons live in their own small window (secure buttons must never be inside the main
 -- window, or it could not be opened or closed during combat).
 local ADDON, X = ...
 local K, UI = X.K, X.UI
@@ -7,7 +7,7 @@ local K, UI = X.K, X.UI
 local P
 local sub = "checks"
 local SUBS = {{"checks", "Buffs & consumables"}, {"marks", "Timers & marks"}, {"ground", "Ground markers"}, {"loot", "Loot rules"},
-	{"locks", "Lockouts"}, {"versions", "Who has XNRT"}}
+	{"locks", "Lockouts"}, {"versions", "Who has XNRT"}, {"settings", "Settings"}}
 
 -- [[ ground markers ]] the game's eight world markers, numbered like the game (WORLD_MARKER1..8): `icon` = the raid
 -- target icon the game shows for it
@@ -145,13 +145,13 @@ local function build(panel)
 	P.subs = {}
 	local x = 0
 	for _, s in ipairs(SUBS) do
-		local b = K.Flat(P, 142, 20)
+		local b = K.Flat(P, 122, 20)
 		b:SetPoint("TOPLEFT", x, 0)
 		b:SetLabel(s[2])
 		b.label:SetJustifyH("CENTER")
 		b:SetScript("OnClick", function() sub = s[1] UI.Refresh(true) end)
 		P.subs[s[1]] = b
-		x = x + 147
+		x = x + 126
 	end
 	local function page(key)
 		local f = CreateFrame("Frame", nil, P)
@@ -168,6 +168,7 @@ local function build(panel)
 	c.buffs:SetPoint("LEFT", c.ready, "RIGHT", 4, 0)
 	c.post = K.Button(c, "Post missing buffs", 130, 22, function() X.PostBuffCheck() end)
 	c.post:SetPoint("LEFT", c.buffs, "RIGHT", 4, 0)
+	K.Tooltip(c.post, "Post missing buffs", "Writes in raid chat (party chat in a party) who is missing what, and who could not be checked. If the last check is old, XNRT makes a new one first.")
 	c.onReady = K.Check(c, "Buff check on every ready check (when I am raid leader or assistant)", function(v) X.S().buffCheckOnReady = v end)
 	c.onReady:SetPoint("LEFT", c.post, "RIGHT", 10, 0)
 	c.buffList = K.List(c, 430, UI.H - 82, 18, function(row, item) row:SetLabel(item.text) end)
@@ -207,13 +208,14 @@ local function build(panel)
 	r.markText:SetPoint("TOPLEFT", 0, y)
 	r.markText:SetWidth(UI.W)
 	r.markMod = K.Button(r, "", 220, 20, function(self)
-		local items = {}
-		for _, m in ipairs({{"NONE", "key binding only"}, {"ALT", "hold Alt"}, {"CTRL", "hold Ctrl"}, {"SHIFT", "hold Shift"}}) do
+		local items = {{text = "Mark while holding", isTitle = true}}
+		for _, m in ipairs({{"ALT", "Alt"}, {"CTRL", "Ctrl"}, {"SHIFT", "Shift"}, {"NONE", "None of these (only your key binding)"}}) do
 			items[#items + 1] = {text = m[2], checked = X.S().markModifier == m[1], func = function() X.S().markModifier = m[1] UI.Refresh(true) end}
 		end
 		K.Menu(self, items)
 	end)
-	r.markMod:SetPoint("TOPLEFT", 0, y - 34)
+	r.markMod:SetPoint("TOPLEFT", 0, y - 40)
+	K.Tooltip(r.markMod, "Mark while holding", "Click: pick Alt, Ctrl or Shift. A key of your own works too: Esc > Options > Key Bindings > AddOns > XNRT, \"Hold: mark enemies under the mouse\".")
 	r.markOrder = K.Button(r, "Mark order...", 110, 20, function(self) UI.OpenMarkOrder(self) end)
 	r.markOrder:SetPoint("LEFT", r.markMod, "RIGHT", 4, 0)
 
@@ -253,7 +255,7 @@ local function build(panel)
 	lr.enabled:SetPoint("TOPLEFT", 0, 0)
 	lr.raidOnly = K.Check(lr, "Only inside raids", function(v) X.S().lootRules.raidOnly = v end)
 	lr.raidOnly:SetPoint("TOPLEFT", 300, 0)
-	lr.help = K.Label(lr, "While the loot window is open XNRT hands out one item every moment by these rules. Hold Shift to pause it. " ..
+	lr.help = K.Label(lr, "While the loot window is open XNRT hands out one item after the other by these rules. Hold Shift to pause it. " ..
 		"Master loot: items of the loot threshold and better go to anyone in the raid, only while you are the master looter; " ..
 		"cheaper items can only go to you. Coins and legendary items are left alone.", "GameFontDisableSmall")
 	lr.help:SetPoint("TOPLEFT", 0, -26)
@@ -344,15 +346,17 @@ local function build(panel)
 		b:SetPoint("TOPLEFT", 90 + q * 100, gy - 52)
 		lr.thresholdButtons[q] = b
 	end
-	K.Tooltip(lr.thresholdButtons[0], "Grey", "The game's own menu stops at green. Grey and white have not been tried in the game yet.")
-	K.Tooltip(lr.thresholdButtons[1], "White", "The game's own menu stops at green. Grey and white have not been tried in the game yet.")
-	lr.thresholdWarn = K.Label(lr, "|cffffd100Grey and white thresholds have not been tried in the game yet.|r", "GameFontHighlightSmall")
+	for q = 0, 1 do
+		K.Tooltip(lr.thresholdButtons[q], X.QUALITY_NAMES[q], "The game's own menu stops at " .. X.QUALITY_NAMES[2] .. ". " .. X.QUALITY_NAMES[0] .. " and " ..
+			X.QUALITY_NAMES[1] .. " have not been tried in the game yet.")
+	end
+	lr.thresholdWarn = K.Label(lr, "|cffffd100" .. X.QUALITY_NAMES[0] .. " and " .. X.QUALITY_NAMES[1] .. " as threshold have not been tried in the game yet.|r", "GameFontHighlightSmall")
 	lr.thresholdWarn:SetPoint("TOPLEFT", 0, gy - 82)
 
 	-- [[ lockouts ]] who is saved to which raid (every XNRT user shares the lockouts of all characters of their account)
 	local lk = page("locks")
 	lk.help = K.Label(lk, "Each player with XNRT shares the raid lockouts of every character of their account it has seen, alts included. " ..
-		"Players without XNRT show a question mark.", "GameFontDisableSmall")
+		"Players without XNRT show a question mark. Sharing yours can be turned off under Settings.", "GameFontDisableSmall")
 	lk.help:SetPoint("TOPLEFT", 0, 0)
 	lk.help:SetWidth(UI.W - 140)
 	lk.ask = K.Button(lk, "Refresh mine", 110, 20, function() X.Try(RequestRaidInfo) end)
@@ -369,6 +373,36 @@ local function build(panel)
 	v.text:SetPoint("LEFT", v.ask, "RIGHT", 10, 0)
 	v.list = K.List(v, 500, UI.H - 64, 18, function(row, item) row:SetLabel(item.text) end)
 	v.list:SetPoint("TOPLEFT", 0, -28)
+
+	-- [[ settings ]] the ones without a switch on another page, each with a sentence below it
+	local st = page("settings")
+	local sy = 0
+	local function setting(control, x, text)
+		control:SetPoint("TOPLEFT", x, sy)
+		local note = K.Label(st, text, "GameFontDisableSmall")
+		note:SetPoint("TOPLEFT", 26, sy - 24)
+		note:SetWidth(UI.W - 60)
+		sy = sy - 66
+		return note
+	end
+	st.quality = K.Button(st, "", 220, 22, function(self)
+		local items = {{text = "Loot to log", isTitle = true}}
+		for q = 2, 4 do
+			items[#items + 1] = {text = "|cff" .. X.QUALITY_HEX[q] .. X.QUALITY_NAMES[q] .. "|r and better", checked = X.S().lootQuality == q,
+				func = function() X.S().lootQuality = q UI.Refresh(true) end}
+		end
+		K.Menu(self, items)
+	end)
+	setting(st.quality, 26, "What a running log writes down when somebody loots it, and so what the Loot tab lists. Counts for loot from now on.")
+	st.locks = K.Check(st, "Share my raid lockouts", function(on)
+		X.S().shareLockouts = on
+		if on then X.ShareLockouts() end
+	end)
+	setting(st.locks, 0, "Players in your group who have XNRT see which raids your characters are saved to, alts included. Turned off, they get nothing new; what they have already stays until those raids reset.")
+	st.combat = K.Check(st, "Start log also turns the combat log on", function(on) X.S().combatLog = on UI.Refresh(true) end)
+	setting(st.combat, 0, "The game then writes the file that you upload to Warcraft Logs, until Stop log. A change counts from the next Start log.")
+	st.advanced = K.Check(st, "With the advanced combat log", function(on) X.S().advancedLog = on end)
+	setting(st.advanced, 0, "Turns the game's own Advanced Combat Logging option on too, for more detail on Warcraft Logs. XNRT never turns that option off.")
 end
 
 -- [[ mark order ]] the eight marks: ticked ones are used, in this order; Up / Down move them
@@ -442,16 +476,20 @@ local function drawChecks()
 	local items = {}
 	local res = X.lastBuffCheck
 	if res then
-		local ok = 0
+		local count = X.BuffCheckCounts(res.list)
 		for _, e in ipairs(res.list) do
-			if e.offline then items[#items + 1] = {text = X.IconName(e.name, e.class) .. "  |cff777777offline|r"}
-			elseif e.unknown then items[#items + 1] = {text = X.IconName(e.name, e.class) .. "  |cff999999can't see their buffs right now|r"}
-			elseif #e.missing > 0 then items[#items + 1] = {text = X.IconName(e.name, e.class) .. "  |cffff7777" .. table.concat(e.missing, ", ") .. "|r"}
-			else ok = ok + 1 end
+			if e.offline then items[#items + 1] = {text = X.IconName(e.name, e.class) .. "  |cff999999not checked, offline|r"}
+			elseif e.unknown then items[#items + 1] = {text = X.IconName(e.name, e.class) .. "  |cff999999not checked, can't see their buffs right now|r"}
+			elseif #e.missing > 0 then items[#items + 1] = {text = X.IconName(e.name, e.class) .. "  |cffff7777" .. table.concat(e.missing, ", ") .. "|r"} end
 		end
-		table.insert(items, 1, {text = "|cff33ff33" .. ok .. " have everything|r  |cff999999(" .. date("%H:%M", X.Now() - math.floor(GetTime() - res.t)) .. ")|r"})
+		local notChecked = #count.offline + #count.unknown
+		if #res.list > 0 then
+			table.insert(items, 1, {text = "|cff" .. (count.ready > 0 and "33ff33" or "999999") .. count.ready .. " of " .. #res.list .. " have everything|r" ..
+				(notChecked > 0 and ("  |cffffd100" .. notChecked .. " not checked|r") or "") ..
+				"  |cff999999(" .. date("%H:%M", X.Now() - math.floor(GetTime() - res.t)) .. ")|r"})
+		end
 	end
-	c.buffList:SetItems(items, "Press Buff check (outside combat): flask, food and the class buffs your raid can give.")
+	c.buffList:SetItems(items, (IsInGroup() and "" or "You are not in a group. ") .. "Press Buff check (outside combat): flask, food and the class buffs your raid can give.")
 	-- one line per item: who has how many, then who has none
 	local rows = {}
 	local names = X.Keys(X.consumables)
@@ -470,12 +508,14 @@ end
 local function drawMarks()
 	local r = P.marks
 	local key = GetBindingKey and X.Plain(GetBindingKey("XNRT_MARK"))
-	local order = {}
+	local mod = ({ALT = "Alt", CTRL = "Ctrl", SHIFT = "Shift"})[X.S().markModifier]
+	local order, held = {}, {}
 	for _, m in ipairs(X.S().markOrder) do order[#order + 1] = X.MarkIcon(m) end
-	r.markText:SetText("Hold " .. (key and ("|cffffd100" .. key .. "|r") or "the key you bind to 'Hold: mark enemies under the mouse' (Key Bindings > AddOns > XNRT)") ..
-		" and move the mouse over enemies: they get " .. table.concat(order, " ") .. " in that order. It starts over after combat.")
-	local modText = {NONE = "key binding only", ALT = "or hold Alt", CTRL = "or hold Ctrl", SHIFT = "or hold Shift"}
-	r.markMod:SetText(modText[X.S().markModifier] or "key binding only")
+	for _, k in ipairs({mod or false, key or false}) do if k then held[#held + 1] = "|cffffd100" .. k .. "|r" end end
+	r.markText:SetText((#held > 0 and ("Hold " .. table.concat(held, " or ") .. " and move") or
+		"|cffffd100No key picked yet:|r pick one with the button below. Then hold it and move") ..
+		" the mouse over enemies: they get " .. table.concat(order, " ") .. " in that order. It starts over after combat.")
+	r.markMod:SetText("Mark while holding: " .. (#held > 0 and table.concat(held, " or ") or "pick a key"))
 end
 
 local function drawGround()
@@ -507,8 +547,8 @@ local function drawLoot()
 	local parts = {}
 	if not IsInGroup() then parts[#parts + 1] = "You are not in a group: \"Give to me\" picks items up, giving to others needs master loot."
 	else
-		parts[#parts + 1] = "Loot method now: |cffffffff" .. (method == 2 and ("master loot" .. (X.MasterLooterIsMe() and " (you)" or " (someone else - the rules hand nothing out)")) or
-			((X.LOOT_METHOD_NAMES[method or -1] or "?"):lower() .. " - only \"Give to me\" works, for items below the threshold")) .. "|r."
+		parts[#parts + 1] = "Loot method now: |cffffffff" .. (method == 2 and ("master loot" .. (X.MasterLooterIsMe() and " (you)" or " (someone else) - only \"Give to me\" works, for items below the threshold")) or
+			((X.LOOT_METHOD_NAMES[method or -1] or "?"):lower() .. " - only \"Give to me\" works" .. (method == 0 and "" or ", for items below the threshold"))) .. "|r."
 		parts[#parts + 1] = "Loot threshold: |cff" .. X.QUALITY_HEX[threshold or 2] .. (X.QUALITY_NAMES[threshold or 2] or "?") .. "|r."
 		if lowest and threshold and lowest < threshold then
 			parts[#parts + 1] = "|cffff7777Your rules give " .. X.QUALITY_NAMES[lowest] .. " items to a player, but the threshold is " ..
@@ -592,14 +632,25 @@ local function drawVersions()
 	v.list:SetItems(items)
 end
 
-local DRAW = {checks = drawChecks, marks = drawMarks, ground = drawGround, loot = drawLoot, locks = drawLocks, versions = drawVersions}
+local function drawSettings()
+	local st, s = P.settings, X.S()
+	local q = s.lootQuality or 4
+	st.quality:SetText("Loot to log: " .. X.QUALITY_NAMES[q] .. " and better")
+	st.locks:SetChecked(s.shareLockouts)
+	st.combat:SetChecked(s.combatLog)
+	st.advanced:SetChecked(s.advancedLog)
+	st.advanced:SetEnabled(s.combatLog)
+	st.advanced.label:SetText((s.combatLog and "" or "|cff888888") .. "With the advanced combat log" .. (s.combatLog and "" or "|r"))
+end
+
+local DRAW = {checks = drawChecks, marks = drawMarks, ground = drawGround, loot = drawLoot, locks = drawLocks, versions = drawVersions, settings = drawSettings}
 local function refresh()
 	for key, b in pairs(P.subs) do b:SetSelected(key == sub) end
 	for key in pairs(DRAW) do P[key]:SetShown(key == sub) end
 	DRAW[sub]()
 end
 UI.AddTab("tools", "Tools", build, refresh)
--- the Tools tab's sub-pages by key ("checks", "marks", "ground", "loot", "locks", "versions")
+-- the Tools tab's sub-pages by key ("checks", "marks", "ground", "loot", "locks", "versions", "settings")
 function UI.ToolsPage(key) sub = key if UI.Select then UI.Select("tools") end end
 
 X.On("XNRT_LOOTRULES", function() UI.Refresh() end)

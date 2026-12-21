@@ -7,7 +7,9 @@ X.K = K
 
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 K.colors = {bg = {0.06, 0.06, 0.08, 1}, panel = {0.11, 0.11, 0.14, 0.95}, edge = {0.3, 0.27, 0.4, 1},
-	accent = {0.56, 0.42, 1}, row = {1, 1, 1, 0.04}, rowHi = {0.56, 0.42, 1, 0.25}, sel = {0.56, 0.42, 1, 0.45}}
+	accent = {0.56, 0.42, 1}, row = {1, 1, 1, 0.04}, rowHi = {0.56, 0.42, 1, 0.25}, sel = {0.56, 0.42, 1, 0.45},
+	-- picked list rows: neutral, so names in class or item colours (Warlock and epic purple) stay readable on it
+	selRow = {0.15, 0.15, 0.18, 1}, selEdge = {0.93, 0.88, 1, 1}, listHi = {1, 1, 1, 0.08}}
 
 function K.Backdrop(f, bg, edge)
 	if not f.SetBackdrop then return end
@@ -35,14 +37,16 @@ function K.Button(parent, text, w, h, onClick)
 	if onClick then b:SetScript("OnClick", function(self, button) onClick(self, button) end) end
 	return b
 end
--- a flat text button (for list rows, slots, small links)
-function K.Flat(parent, w, h)
+-- a flat text button (for list rows, slots, small links); isRow = it shows names in their own colours: picked, it gets
+-- a dark neutral background with a bright left edge instead of the purple of the tabs
+function K.Flat(parent, w, h, isRow)
 	local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
 	b:SetSize(w or 100, h or 18)
 	K.Backdrop(b, K.colors.row, {0, 0, 0, 0})
 	local hi = b:CreateTexture(nil, "HIGHLIGHT")
 	hi:SetAllPoints()
-	hi:SetColorTexture(K.colors.rowHi[1], K.colors.rowHi[2], K.colors.rowHi[3], K.colors.rowHi[4])
+	local over = isRow and K.colors.listHi or K.colors.rowHi
+	hi:SetColorTexture(over[1], over[2], over[3], over[4])
 	b.label = K.Label(b, "", "GameFontHighlightSmall")
 	b.label:SetPoint("LEFT", 4, 0)
 	b.label:SetPoint("RIGHT", -4, 0)
@@ -50,8 +54,17 @@ function K.Flat(parent, w, h)
 	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	function b:SetLabel(t) self.label:SetText(t or "") end
 	function b:SetSelected(on)
-		local c = on and K.colors.sel or K.colors.row
+		local c = on and (isRow and K.colors.selRow or K.colors.sel) or K.colors.row
 		self:SetBackdropColor(c[1], c[2], c[3], c[4])
+		if isRow and on and not self.edge then
+			local e = K.colors.selEdge
+			self.edge = self:CreateTexture(nil, "ARTWORK")
+			self.edge:SetPoint("TOPLEFT")
+			self.edge:SetPoint("BOTTOMLEFT")
+			self.edge:SetWidth(3)
+			self.edge:SetColorTexture(e[1], e[2], e[3], e[4])
+		end
+		if self.edge then self.edge:SetShown(on and true or false) end
 	end
 	return b
 end
@@ -71,6 +84,19 @@ function K.Edit(parent, w, onEnter)
 	e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 	e:SetScript("OnEnterPressed", function(self) self:ClearFocus() if onEnter then onEnter(self:GetText()) end end)
 	return e
+end
+-- a grey hint inside an empty text box, gone as soon as something is typed. Call it after the box's own
+-- SetScript("OnTextChanged", ...), which would take it out again.
+function K.Hint(edit, text)
+	local hint = K.Label(edit, text, "GameFontDisableSmall")
+	hint:SetPoint("LEFT", 2, 0)
+	hint:SetPoint("RIGHT", -2, 0)
+	hint:SetWordWrap(false)
+	local function update() hint:SetShown((edit:GetText() or "") == "") end
+	edit:HookScript("OnTextChanged", update)
+	update()
+	edit.hint = hint
+	return hint
 end
 -- a box for several lines of text (notes, pasting, export)
 function K.TextArea(parent, w, h, onChange)
@@ -117,7 +143,7 @@ function K.List(parent, w, h, rowH, draw, columns)
 		end
 	end
 	for i = 1, count do
-		local row = K.Flat(list, w - 4, rowH - 1)
+		local row = K.Flat(list, w - 4, rowH - 1, true)
 		row:SetPoint("TOPLEFT", 2, -2 - (i - 1) * rowH)
 		row:Hide()
 		if columns then
@@ -170,6 +196,10 @@ function K.List(parent, w, h, rowH, draw, columns)
 end
 
 -- [[ pop-up menu ]] K.Menu(anchor, {{text, func, checked, disabled, isTitle}})
+-- It opens below its button, or above it when it does not fit below and there is more room above, and never leaves the
+-- screen. Entries that do not fit are reached with the mouse wheel or a click on the "... more" lines.
+local MENU_ROWS, MENU_ROW_H = 26, 18
+local MENU_GAP, MENU_EDGE = 2, 6 -- to the button, to the edge of the screen
 local menu, catcher
 function K.CloseMenu()
 	if menu then menu:Hide() end
@@ -184,54 +214,80 @@ function K.Menu(anchor, items)
 		catcher:SetScript("OnClick", K.CloseMenu)
 		menu = K.Panel(UIParent, 180, 20, K.colors.bg)
 		menu:SetFrameStrata("FULLSCREEN_DIALOG")
+		menu:SetClampedToScreen(true)
 		menu.buttons = {}
 		menu:EnableMouseWheel(true)
 	end
-	local maxRows = 26
+	-- the room above and below the button, in the screen's units
+	local scale = anchor:GetEffectiveScale() / UIParent:GetEffectiveScale()
+	local left, below = (anchor:GetLeft() or 0) * scale, (anchor:GetBottom() or 0) * scale
+	local above = UIParent:GetHeight() - (anchor:GetTop() or 0) * scale
+	local function fits(room) return math.floor((room - MENU_GAP - MENU_EDGE - 4) / MENU_ROW_H) end
+	local want = math.min(#items, MENU_ROWS)
+	local up = fits(below) < want and above > below
+	local rows = math.max(3, math.min(want, fits(up and above or below)))
 	local start = 0
-	local function draw()
+	local last = #items > rows and #items - (rows - 1) or 0 -- the furthest start: one line says what is above
+	local width = 120
+	local draw
+	local function scroll(by)
+		start = math.max(0, math.min(last, start + by))
+		draw()
+	end
+	function draw()
 		for _, b in ipairs(menu.buttons) do b:Hide() end
-		local width = 120
-		local shown = math.min(#items, maxRows)
-		for i = 1, shown do
-			local item = items[i + start]
-			local b = menu.buttons[i]
+		local n = 0
+		local function line(text, onClick)
+			n = n + 1
+			local b = menu.buttons[n]
 			if not b then
-				b = K.Flat(menu, 176, 18)
-				b:SetPoint("TOPLEFT", 2, -2 - (i - 1) * 18)
-				menu.buttons[i] = b
+				b = K.Flat(menu, 176, MENU_ROW_H)
+				b:SetPoint("TOPLEFT", 2, -2 - (n - 1) * MENU_ROW_H)
+				menu.buttons[n] = b
 			end
 			b:Show()
+			b:SetLabel(text)
+			b:SetSelected(false)
+			b:SetScript("OnClick", onClick)
+			width = math.max(width, math.min(300, (b.label:GetStringWidth() or 100) + 16))
+		end
+		local shown = rows
+		if start > 0 then
+			shown = shown - 1
+			line("|cff999999... " .. start .. " more above|r", function() scroll(2 - rows) end)
+		end
+		local more = start + shown < #items
+		if more then shown = shown - 1 end
+		for i = start + 1, math.min(#items, start + shown) do
+			local item = items[i]
 			local text = item.text or ""
 			if item.checked then text = "|cff33ff33>|r " .. text end
 			if item.isTitle then text = "|cffffd100" .. text .. "|r" end
 			if item.disabled then text = "|cff777777" .. text .. "|r" end
-			b:SetLabel(text)
-			b:SetSelected(false)
-			b:SetScript("OnClick", function(_, button)
+			line(text, function(_, button)
 				if item.isTitle or item.disabled then return end
 				K.CloseMenu()
 				if item.func then item.func(button) end
 			end)
-			width = math.max(width, (b.label:GetStringWidth() or 100) + 16)
 		end
-		width = math.min(width, 300)
+		if more then
+			line("|cff999999... " .. (#items - start - shown) .. " more (mouse wheel or click)|r", function() scroll(rows - 2) end)
+		end
 		for _, b in ipairs(menu.buttons) do b:SetWidth(width - 4) end
-		menu:SetSize(width, shown * 18 + 4)
+		menu:SetSize(width, n * MENU_ROW_H + 4)
+		local x = math.min(0, UIParent:GetWidth() - MENU_EDGE - left - width)
+		menu:ClearAllPoints()
+		if up then menu:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", x, MENU_GAP)
+		else menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", x, -MENU_GAP) end
 	end
-	menu:SetScript("OnMouseWheel", function(_, delta)
-		start = math.max(0, math.min(#items - maxRows, start - delta * 3))
-		draw()
-	end)
+	menu:SetScript("OnMouseWheel", function(_, delta) scroll(-delta * 3) end)
 	draw()
-	menu:ClearAllPoints()
-	menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
 	catcher:Show()
 	menu:Show()
 	return menu
 end
 
--- [[ a small dialog: one line or a text area, OK / Cancel ]]
+-- [[ a small dialog: one line or a text area, OK / Cancel ]] a long title wraps and the dialog grows with it
 local dialog
 function K.Ask(title, text, multiline, onOK, okText)
 	if not dialog then
@@ -245,6 +301,7 @@ function K.Ask(title, text, multiline, onOK, okText)
 		dialog:SetScript("OnDragStop", dialog.StopMovingOrSizing)
 		dialog.title = K.Label(dialog, "", "GameFontNormal")
 		dialog.title:SetPoint("TOPLEFT", 12, -10)
+		dialog.title:SetWidth(396)
 		dialog.line = K.Edit(dialog, 390)
 		dialog.area = K.TextArea(dialog, 396, 230)
 		dialog.ok = K.Button(dialog, "OK", 90, 22)
@@ -257,18 +314,19 @@ function K.Ask(title, text, multiline, onOK, okText)
 	dialog.title:SetText(title or "")
 	dialog.line:Hide()
 	dialog.area:Hide()
+	local grow = math.max(0, math.ceil(dialog.title:GetStringHeight() or 0) - 14) -- the lines after the first
 	local box
 	if multiline then
-		dialog:SetSize(420, 300)
+		dialog:SetSize(420, 300 + grow)
 		dialog.area:ClearAllPoints()
-		dialog.area:SetPoint("TOPLEFT", 12, -30)
+		dialog.area:SetPoint("TOPLEFT", 12, -30 - grow)
 		dialog.area:Show()
 		dialog.area:SetText(text or "")
 		box = dialog.area
 	else
-		dialog:SetSize(420, 100)
+		dialog:SetSize(420, 100 + grow)
 		dialog.line:ClearAllPoints()
-		dialog.line:SetPoint("TOPLEFT", 18, -36)
+		dialog.line:SetPoint("TOPLEFT", 18, -36 - grow)
 		dialog.line:Show()
 		dialog.line:SetText(text or "")
 		dialog.line:SetScript("OnEnterPressed", function() dialog.ok:Click() end)
@@ -352,7 +410,9 @@ function K.ShowText(title, text)
 	return K.Ask(title .. "  |cff999999(Ctrl+C to copy)|r", text, true, nil, "Close")
 end
 
+-- shows on a greyed-out button too (that is when people ask what it needs)
 function K.Tooltip(frame, title, text)
+	if frame.SetMotionScriptsWhileDisabled then frame:SetMotionScriptsWhileDisabled(true) end
 	frame:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(title)

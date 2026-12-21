@@ -6,7 +6,8 @@ local T = {}
 
 local HELP = {
 	"|cffffd100How to test handing out loot|r",
-	"1. Be in a group with your second character (both need XNRT). You must be raid leader or assist (in a party: the leader).",
+	"1. Be in a group with your second character (both need XNRT). You must be the raid leader (in a party: the party leader).",
+	"    A raid assist can give out too once the raid leader ticks \"Assists can give out and assign\" in the Loot tab.",
 	"2. Press \"Fake item drop\". A made-up epic item shows in the Loot tab - with or without a running log.",
 	"3. In the Loot tab, click the item and press \"Give out\". The popup opens on every character with XNRT.",
 	"4. On the second character answer BiS, Upgrade, Offspec, or type a text and press Other. Closing the popup = pass.",
