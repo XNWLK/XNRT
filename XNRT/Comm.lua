@@ -8,7 +8,7 @@ local MAX = 255
 local HEADER = 8 -- "S" / "F" / "M" / "L" + up to 6 id characters + ":"
 X.COMM_PREFIX = PREFIX
 
-local queue = {}       -- {prio, channel, target, text}
+local queue = {}       -- {prio, channel, target, text, done}
 local sendId = 0
 local nextSendAt = 0
 local interval = 0.25  -- seconds between messages; grows when the game throttles
@@ -67,7 +67,13 @@ pump = function()
 	local item = table.remove(queue, 1)
 	local channel = item.channel
 	if channel ~= "WHISPER" then channel = X.GroupChannel() end -- the group may have changed while it waited
-	if not channel then queue = {} return end
+	if not channel then
+		local dropped = queue
+		queue = {}
+		if item.done then item.done(false) end
+		for _, q in ipairs(dropped) do if q.done then q.done(false) end end
+		return
+	end
 	local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, item.text, channel, item.target)
 	remember(dbg.sends, {t = time(), channel = channel, ok = ok, result = tostring(result), len = #item.text})
 	if not ok then
@@ -87,12 +93,14 @@ pump = function()
 		interval = math.max(0.25, interval * 0.95)
 		nextSendAt = now + interval
 	end
+	if item.done and queue[1] ~= item then item.done(ok) end
 	if #queue > 0 then schedule(math.max(0, nextSendAt - GetTime())) end
 end
 
 -- sends a table to the group; with a target only that player reads it (it still goes over the group channel: no
--- whisper has to name a character, which with Forever's "First Last" names is uncertain); prio 1 = first, 3 = last
-function X.Send(msg, target, prio)
+-- whisper has to name a character, which with Forever's "First Last" names is uncertain); prio 1 = first, 3 = last;
+-- done(ok) runs once the message is really out (it may wait for a boss fight to end) or was dropped (ok = false)
+function X.Send(msg, target, prio, done)
 	local channel = X.GroupChannel()
 	if not channel then return false end
 	if target then msg.to = target target = nil end
@@ -116,7 +124,8 @@ function X.Send(msg, target, prio)
 	local whisperTo = target and X.Short(target) or nil
 	for p = 1, #parts do
 		local flag = (#parts == 1 and "S") or (p == 1 and "F") or (p == #parts and "L") or "M"
-		table.insert(queue, pos, {prio = prio, channel = channel, target = whisperTo, text = flag .. id .. ":" .. parts[p]})
+		table.insert(queue, pos, {prio = prio, channel = channel, target = whisperTo, text = flag .. id .. ":" .. parts[p],
+			done = p == #parts and done or nil})
 		pos = pos + 1
 	end
 	pump()
@@ -161,12 +170,70 @@ function X.CommBlocked()
 end
 
 -- [[ receiving ]]
-local partial = {} -- [sender .. id] = {parts, time}
+-- Half-received messages: partial[sender] = {[id] = {pieces..., t = last piece, size = bytes, talked = seconds}}.
+-- A sender in a boss fight is silent and sends the rest afterwards, and I cannot see their fight. So silence does not
+-- count against a message: only the time the sender goes on talking about other things does ("talked").
+local partial = {}
+local heard = {}              -- [sender] = time of their last piece or message
+local FORGET = 60             -- a message is given up when its sender talked this long without going on with it
+local MAX_PARTIAL = 8         -- half-received messages kept per sender (the oldest goes first)
+local MAX_BYTES = 256 * 1024  -- and their size together
 X.commHandlers = {}
+
+-- true only when the game knows every name of the group (not so right after a loading screen) and this is none of them
+function X.LeftGroup(name)
+	local names = X.GroupNames()
+	return #names >= GetNumGroupMembers() and X.Contains(names, name) == nil
+end
+
+local function heardFrom(sender, id)
+	local now = GetTime()
+	local gap = math.min(10, now - (heard[sender] or now))
+	heard[sender] = now
+	for other, p in pairs(partial[sender] or {}) do
+		if other ~= id then
+			p.talked = p.talked + gap
+			if p.talked > FORGET then partial[sender][other] = nil end
+		end
+	end
+end
+-- the first piece of a message
+local function startPartial(sender, id, body)
+	if X.LeftGroup(sender) then return end
+	local mine = partial[sender] or {}
+	partial[sender] = mine
+	mine[id] = nil
+	local count, oldest = 0, nil
+	for other, p in pairs(mine) do
+		count = count + 1
+		if not oldest or p.t < mine[oldest].t then oldest = other end
+	end
+	if count >= MAX_PARTIAL then mine[oldest] = nil end
+	mine[id] = {body, t = GetTime(), size = #body, talked = 0}
+end
+-- one more piece; returns the message, or nil when its start is missing or it is too big
+local function addPiece(sender, id, body)
+	local mine = partial[sender]
+	local p = mine and mine[id]
+	if not p then return nil end
+	p[#p + 1] = body
+	p.t, p.size, p.talked = GetTime(), p.size + #body, 0
+	local total = 0
+	for _, o in pairs(mine) do total = total + o.size end
+	if total > MAX_BYTES then mine[id] = nil return nil end
+	return p
+end
+-- how much is waiting (for tests): messages, bytes
+function X.CommPartial()
+	local n, bytes = 0, 0
+	for _, mine in pairs(partial) do for _, p in pairs(mine) do n = n + 1 bytes = bytes + p.size end end
+	return n, bytes
+end
 
 local function deliver(text, sender, channel)
 	local msg = X.Deser(text)
 	if type(msg) ~= "table" or type(msg.k) ~= "string" then dbg.dropped.unreadable = (dbg.dropped.unreadable or 0) + 1 return end
+	X.SawPeer(sender)
 	if msg.to and msg.to ~= X.Me() then dbg.dropped.notForMe = (dbg.dropped.notForMe or 0) + 1 return end
 	X.commStats.received = X.commStats.received + 1
 	local fn = X.commHandlers[msg.k]
@@ -186,28 +253,24 @@ X.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
 	if not sender or sender == X.Me() then return end
 	local flag, id, body = text:match("^([SFML])([0-9a-z]+):(.*)$")
 	if not flag then return end
-	local key = sender .. "/" .. id
+	heardFrom(sender, id)
 	if flag == "S" then
 		deliver(body, sender, channel)
 	elseif flag == "F" then
-		partial[key] = {body, t = GetTime()}
+		startPartial(sender, id, body)
 	else
-		local p = partial[key]
-		if not p then return end
-		p[#p + 1] = body
-		p.t = GetTime()
-		if flag == "L" then
-			partial[key] = nil
+		local p = addPiece(sender, id, body)
+		if p and flag == "L" then
+			partial[sender][id] = nil
 			deliver(table.concat(p), sender, channel)
 		end
 	end
 end)
 
--- forget half-received messages after a minute
+-- forget what players who left the group sent
 C_Timer.NewTicker(30, function()
-	local now = GetTime()
-	for key, p in pairs(partial) do
-		if now - p.t > 60 then partial[key] = nil end
+	for sender in pairs(heard) do
+		if X.LeftGroup(sender) then partial[sender], heard[sender] = nil, nil end
 	end
 end)
 

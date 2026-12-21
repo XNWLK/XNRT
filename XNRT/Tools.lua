@@ -49,21 +49,83 @@ function X.Pull(seconds)
 	if IsInRaid() and not X.CanLead() then X.Print("you need to be raid leader or assistant for a pull timer") return end
 	C_PartyInfo.DoCountdown(seconds)
 end
+-- X.breakEnds = when it ends (GetTime); XNRTDB.breakTimer = {ends = server time, by = who started it, group = in a group?}
+-- brings it back after a /reload
 X.breakEnds = nil
+local MAX_BREAK = 60 -- minutes
+local function breakOver()
+	X.Print("|cffffd100Break is over.|r")
+	if PlaySound then X.Try(PlaySound, 8959) end
+end
+local function setBreak(left, by)
+	local ends = left > 0 and (GetTime() + left) or nil
+	X.breakEnds = ends
+	XNRTDB.breakTimer = ends and {ends = X.Now() + left, by = by, group = IsInGroup() and true or false} or nil
+	if ends then
+		X.After(left, function()
+			if X.breakEnds ~= ends then return end -- stopped, or another break
+			setBreak(0)
+			breakOver()
+		end)
+	end
+	X.Fire("XNRT_BREAK")
+end
+-- s = seconds left; e = when it ends (server time), right also when the message had to wait; r = it runs already
+local function breakMessage(left, running)
+	return {k = "BR", s = left, e = X.Now() + left, r = running and 1 or nil}
+end
 function X.Break(minutes)
 	minutes = tonumber(minutes) or 5
 	if IsInGroup() and not X.CanLead() then X.Print("only the raid leader or assistants start a break") return end
-	X.breakEnds = minutes > 0 and (GetTime() + minutes * 60) or nil
-	if IsInGroup() then X.Send({k = "BR", s = minutes * 60}, nil, 1) end
-	X.Fire("XNRT_BREAK")
+	if minutes > MAX_BREAK then
+		minutes = MAX_BREAK
+		X.Print("a break is " .. MAX_BREAK .. " minutes at most")
+	end
+	local left = math.max(0, minutes * 60)
+	setBreak(left, X.Me())
+	if IsInGroup() then X.Send(breakMessage(left), nil, 1) end
 end
 X.commHandlers.BR = function(msg, sender)
 	if not X.InMyGroup(sender) or type(msg.s) ~= "number" then return end
 	if not X.IsLeadName(sender) then return end
-	X.breakEnds = msg.s > 0 and (GetTime() + math.min(msg.s, 3600)) or nil
-	X.Fire("XNRT_BREAK")
-	if msg.s > 0 then X.Print(X.Short(sender) .. " started a " .. X.Clock(msg.s) .. " break") end
+	local left = math.min(msg.s, MAX_BREAK * 60)
+	if left > 0 and type(msg.e) == "number" then
+		left = math.min(left, msg.e - X.Now())
+		if left <= 0 then return end -- it ended while the message waited
+	end
+	if msg.r and X.breakEnds then return end
+	setBreak(math.max(0, left), sender)
+	if left > 0 then X.Print(msg.r and ("a break is running, " .. X.Clock(left) .. " left") or (X.Short(sender) .. " started a " .. X.Clock(left) .. " break")) end
 end
+-- somebody with XNRT joins during the break: whoever started it tells them, else (they left, or lost assist) the leader
+X.On("XNRT_PEER_JOINED", function(name)
+	local b = XNRTDB.breakTimer
+	if not X.breakEnds or not b or not b.group or not X.PeersSettled() then return end
+	local keeper = X.IsLeadName(b.by) and b.by or X.GroupLeaderName()
+	if keeper == X.Me() then X.Send(breakMessage(math.max(1, math.floor(X.breakEnds - GetTime())), true), name, 1) end
+end)
+-- after a /reload or relog
+X.On("PLAYER_ENTERING_WORLD", function()
+	local b = XNRTDB.breakTimer
+	if not b or X.breakEnds then return end
+	local left = (tonumber(b.ends) or 0) - X.Now()
+	if left <= 0 or left > MAX_BREAK * 60 then
+		XNRTDB.breakTimer = nil
+		if left <= 0 and left > -60 then breakOver() end -- it ended during the loading screen
+		return
+	end
+	local group = b.group
+	setBreak(left, b.by)
+	XNRTDB.breakTimer.group = group
+	-- the game may know the group only a moment later
+	X.After(10, function()
+		if group and X.breakEnds and not IsInGroup() then setBreak(0) end
+	end)
+end)
+X.On("GROUP_ROSTER_UPDATE", function()
+	local b = XNRTDB and XNRTDB.breakTimer
+	if b and b.group and X.breakEnds and not IsInGroup() then setBreak(0) end
+end)
 
 -- [[ export ]] plain text for Discord / spreadsheets
 local function pad(s, n)

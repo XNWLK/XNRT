@@ -45,13 +45,13 @@ local function get(s, i, depth)
 		local j = s:find(";", i + 1, true)
 		if not j then return nil, "bad number" end
 		local n = tonumber(s:sub(i + 1, j - 1))
-		if not n then return nil, "bad number" end
+		if not n or n ~= n or n == math.huge or n == -math.huge then return nil, "bad number" end
 		return n, j + 1
 	elseif c == "s" then
 		local j = s:find(":", i + 1, true)
 		if not j then return nil, "bad string" end
 		local len = tonumber(s:sub(i + 1, j - 1))
-		if not len or len < 0 or j + len > #s then return nil, "bad string" end
+		if not len or len < 0 or len % 1 ~= 0 or j + len > #s then return nil, "bad string" end
 		return s:sub(j + 1, j + len), j + len + 1
 	elseif c == "T" then
 		return true, i + 1
