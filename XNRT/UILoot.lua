@@ -12,14 +12,15 @@
 -- rows change.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
+local WAIT_NAMES = 8 -- names in "No answer yet"; the rest is in its tooltip
 local S = {} -- the tab's state: panel parts, selection (selE = log entry, selU = item id)
 
 -- [[ shared bits ]]
 local function itemString(link)
-	if type(link) ~= "string" then return nil end
+	if type(link) ~= "string" then return type(link) == "number" and "item:" .. link or nil end
 	return link:match("|H(item:[^|]+)|h") or (link:find("^item:") and link) or nil
 end
--- the game's tooltip of an item link on mouse-over; getLink(frame) gives the link
+-- the game's tooltip of an item on mouse-over; getLink(frame) gives its link, or its id when there is no link yet
 local function itemTip(frame, getLink)
 	frame:SetScript("OnEnter", function(self)
 		local link = itemString(getLink(self))
@@ -69,12 +70,30 @@ local function sortedAnswers(answers)
 	end)
 	return out
 end
-local function statusOf(v)
-	if v.winner then return "|cff33ff33->|r " .. who(v.winner) .. (v.traded and " |cff999999traded|r" or "") end
+-- everyone online with XNRT: {name}, in the raid's order
+local function withXNRT()
+	local out = {}
+	for _, m in ipairs(X.Raid()) do
+		if m.name == X.Me() or (m.online and X.peers and X.peers[m.name]) then out[#out + 1] = m.name end
+	end
+	return out
+end
+-- how many answered, and who of `have` (see above) did not yet
+local function answersOf(v, have)
+	local n, wait = 0, {}
+	for _ in pairs(v.answers or {}) do n = n + 1 end
+	for _, name in ipairs(have) do if not (v.answers or {})[name] then wait[#wait + 1] = name end end
+	return n, wait
+end
+local function statusOf(v, have)
+	if v.nobody then return "|cff999999-> nobody|r" end
+	if v.winner then
+		return "|cff33ff33->|r " .. who(v.winner) .. (v.traded and " |cff999999traded|r" or v.toTrade and " |cffffd100to trade|r" or "")
+	end
 	if v.out then
-		local n = 0
-		for _ in pairs(v.answers or {}) do n = n + 1 end
-		return "|cffffd100given out|r " .. n
+		if v.over then return "|cff999999raid over|r" end
+		local n, wait = answersOf(v, have)
+		return "|cffffd100given out|r " .. n .. " / " .. (n + #wait)
 	end
 	return ""
 end
@@ -110,6 +129,7 @@ local function assignMenu(anchor, r, v)
 	for _, n in ipairs(rest) do
 		items[#items + 1] = {text = who(n), func = function() X.AssignLoot(r.e or r.it, n, r.log) end}
 	end
+	items[#items + 1] = {text = "|cff999999Nobody (disenchant / bank)|r", func = function() X.AssignNobody(r.e or r.it) end}
 	K.Menu(anchor, items)
 end
 
@@ -152,10 +172,10 @@ local function build(p)
 
 	S.list = K.List(p, 520, 424, 20, function(row, r)
 		local v = X.LootView(r)
-		row:SetCols(X.ItemIcon(v.id, 16) .. " " .. nameOf(v), v.boss or "", who(v.who), statusOf(v))
+		row:SetCols(X.ItemIcon(v.id, 16) .. " " .. nameOf(v), v.boss or "", who(v.who), statusOf(v, S.have or {}))
 		row:SetSelected((S.selE and r.e == S.selE) or (S.selU ~= nil and r.u == S.selU))
 		row:SetScript("OnClick", function() pick(r) end)
-		itemTip(row, function() return v.link end)
+		itemTip(row, function() return v.link or v.id end)
 	end, {{"Item", 200}, {"Boss", 100}, {"Looted by", 96}, {"Status", 120}})
 	-- below the three rows above it (title, tick boxes + "Give out all", "Only show loot I can use"); its column names
 	-- sit just above it
@@ -164,7 +184,11 @@ local function build(p)
 	-- above the picked item (the strip between the top and the item panel, x 530 to 880)
 	S.say = K.Check(p, "Say assigned loot in raid chat", function(v) X.S().announceAssign = v end)
 	S.say:SetPoint("TOPLEFT", 530, -2)
-	K.Tooltip(S.say, "Say assigned loot in raid chat", "When you press Assign, one line goes to raid chat (party chat in a party): \"[Item] has been assigned to Name for BiS\" - the button they pressed, or their Other text. Only you send it. If the game blocks addon chat (boss fights), the line is sent when it allows again.")
+	liveTip(S.say, function()
+		local text = "When you press Assign, one line goes to raid chat (party chat in a party): \"[Item] has been assigned to Name for BiS\" - the button they pressed, or their Other text. Only you send it. If the game blocks addon chat (boss fights), the line is sent when it allows again."
+		if IsInGroup() and not X.CanGiveLoot() then text = text .. "\n|cffff7777Only for " .. X.LootGiversText() .. ": you cannot assign loot here.|r" end
+		return "Say assigned loot in raid chat", text
+	end)
 
 	-- the picked item
 	local d = K.Panel(p, 350, 490)
@@ -175,7 +199,11 @@ local function build(p)
 	S.icon:SetPoint("TOPLEFT", 8, -8)
 	S.iconTex = S.icon:CreateTexture(nil, "ARTWORK")
 	S.iconTex:SetAllPoints()
-	itemTip(S.icon, function() local r = selected() return r and X.LootView(r).link end)
+	itemTip(S.icon, function()
+		local r = selected()
+		local v = r and X.LootView(r)
+		return v and (v.link or v.id)
+	end)
 	S.name = K.Label(d, "", "GameFontNormal")
 	S.name:SetPoint("TOPLEFT", 52, -10)
 	S.name:SetWidth(290)
@@ -219,13 +247,26 @@ local function build(p)
 	S.state:SetPoint("TOPLEFT", 8, -86)
 	S.state:SetWidth(334)
 
-	S.answers = K.List(d, 334, 300, 18, function(row, a)
+	S.answers = K.List(d, 334, 282, 18, function(row, a)
 		row:SetCols(who(a.name), X.ChoiceText(a.c), a.x or "")
 	end, {{"Player", 130}, {"Answer", 70}, {"Note", 130}})
 	S.answers:SetPoint("TOPLEFT", 8, -118)
 	S.waiting = K.Label(d, "", "GameFontDisableSmall")
-	S.waiting:SetPoint("TOPLEFT", 8, -424)
+	S.waiting:SetPoint("TOPLEFT", 8, -406)
 	S.waiting:SetWidth(334)
+	-- the mouse over it lists every name
+	S.waitTip = CreateFrame("Frame", nil, d)
+	S.waitTip:SetPoint("TOPLEFT", 8, -404)
+	S.waitTip:SetSize(334, 50)
+	S.waitTip:EnableMouse(true)
+	S.waitTip:SetScript("OnEnter", function(self)
+		if #(S.waitNames or {}) == 0 then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("No answer yet: " .. #S.waitNames)
+		GameTooltip:AddLine(table.concat(S.waitNames, ", "), 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	S.waitTip:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	S.help = K.Label(d, "Give out: a popup to everyone with XNRT. Their answers show here for everyone. Assign: the item goes to the player you pick.", "GameFontDisableSmall")
 	S.help:SetPoint("BOTTOMLEFT", 8, 8)
 	S.help:SetWidth(334)
@@ -247,13 +288,13 @@ local function build(p)
 		if not X.CanSetLootAssists() then text = text .. "\n|cffff7777Only the raid leader can change it.|r" end
 		return "Assists can give out and assign", text
 	end)
-	S.giveAll = K.Button(p, "Give out all", 100, 22, function()
+	S.giveAll = K.Button(p, "Give out all", 122, 22, function()
 		local n = X.GiveOutAll(S.rows)
 		if n > 0 then X.Print(n .. " item" .. (n > 1 and "s" or "") .. " given out") end
 	end)
-	S.giveAll:SetPoint("TOPLEFT", 420, -26)
+	S.giveAll:SetPoint("TOPLEFT", 398, -26)
 	liveTip(S.giveAll, function()
-		local text = "Gives out every item in the list that is not given out or assigned yet, all at once: everyone with XNRT gets them in their popup."
+		local text = "Gives out every item you looted or added by hand that is not given out or assigned yet, all at once: everyone with XNRT gets them in their popup. Items others looted, and items of an older log, are given out one by one."
 		if X.CanGiveLoot() and (S.openCount or 0) == 0 then text = text .. "\n|cffff7777Nothing left to give out.|r"
 		elseif X.CanGiveLoot() then text = text .. "\nNow: " .. S.openCount .. " item" .. (S.openCount > 1 and "s" or "") .. "." end
 		return "Give out all", text .. giversLine()
@@ -283,10 +324,11 @@ local function refresh(p)
 	if hide then
 		rows = {}
 		for _, x in ipairs(all) do
-			if X.LootView(x).winner then hidden = hidden + 1 else rows[#rows + 1] = x end
+			local v = X.LootView(x)
+			if v.winner or v.nobody then hidden = hidden + 1 else rows[#rows + 1] = x end
 		end
 	end
-	S.rows = rows
+	S.rows, S.have = rows, withXNRT()
 	-- the picked row was just hidden (assigned): the row now in its place, else the last one, else none
 	if hide and (S.selE or S.selU) and not selected() then
 		local wasHidden = false
@@ -297,6 +339,9 @@ local function refresh(p)
 		end
 	end
 	S.say:SetChecked(X.S().announceAssign and true or false)
+	local maySay = X.CanGiveLoot() or not IsInGroup()
+	S.say:SetEnabled(maySay)
+	S.say.label:SetText(maySay and "Say assigned loot in raid chat" or "|cff888888Say assigned loot in raid chat|r")
 	local usable = X.S().lootUsableOnly == true
 	S.usable:SetChecked(usable)
 	S.usableHint:SetText(usable and "items you cannot use pass by themselves (\"can't use\")" or "every item given out opens your popup")
@@ -310,6 +355,7 @@ local function refresh(p)
 	local giver = X.CanGiveLoot()
 	S.openCount = #X.LootOpenRows(rows)
 	S.giveAll:SetEnabled(giver and S.openCount > 0)
+	S.giveAll:SetText("Give out all" .. (S.openCount > 0 and (" (" .. S.openCount .. ")") or ""))
 	if X.ActiveLog() then
 		S.title:SetText("Loot of the running log: " .. X.LogTitle(log))
 	elseif log then
@@ -333,6 +379,7 @@ local function refresh(p)
 		S.state:SetText("")
 		S.answers:SetItems({})
 		S.waiting:SetText("")
+		S.waitNames = nil
 		for _, b in ipairs({S.give, S.assign, S.trade, S.mine, S.remove}) do b:SetEnabled(false) end
 		return
 	end
@@ -341,13 +388,15 @@ local function refresh(p)
 	S.name:SetText(nameOf(v))
 	S.sub:SetText("looted by " .. who(v.who) .. (v.boss and ("  -  " .. v.boss) or "") .. (v.by and ("  -  given out by " .. who(v.by)) or ""))
 	local it = v.u and X.lootSession[v.u]
-	S.give:SetEnabled(lead and not v.winner)
+	S.give:SetEnabled(lead and not v.winner and not v.nobody)
 	S.assign:SetEnabled(lead)
-	S.trade:SetEnabled(it ~= nil and it.w ~= nil and it.w ~= X.Me() and not it.traded and X.LootInBags(it.i))
-	S.mine:SetEnabled(it ~= nil and it.go == true and not it.w)
+	S.trade:SetEnabled(it ~= nil and it.w ~= nil and it.w ~= X.Me() and not it.traded and X.LootMyOwn(it) and X.LootInBags(it.i))
+	S.mine:SetEnabled(X.LootIsOpen(it))
 	S.remove:SetEnabled(true)
 	local state
-	if v.winner then state = "Assigned to " .. who(v.winner) .. (v.traded and "  |cff999999(traded)|r" or (X.LootTradePending(it) and "  |cffffd100(trade waiting)|r" or ""))
+	if v.winner then state = "Assigned to " .. who(v.winner) .. (v.traded and "  |cff999999(traded)|r" or (v.toTrade and "  |cffffd100(to trade)|r" or ""))
+	elseif v.nobody then state = "Goes to nobody (disenchant / bank)."
+	elseif v.out and v.over then state = "Given out in a raid that is over for you."
 	elseif v.out then state = "Given out - waiting for answers."
 	elseif lead then state = "Not given out yet."
 	else state = "Not given out yet - " .. X.LootGiversText() .. " gives items out." end
@@ -355,12 +404,17 @@ local function refresh(p)
 	local answers = sortedAnswers(v.answers)
 	S.answers:SetItems(answers, v.out and "No answers yet." or "")
 	-- who has XNRT and has not answered yet
-	if v.out and not v.winner then
-		local wait = {}
-		for _, n in ipairs(X.GroupNames()) do
-			if not (v.answers or {})[n] and (n == X.Me() or (X.peers and X.peers[n])) then wait[#wait + 1] = who(n) end
-		end
-		S.waiting:SetText(#wait > 0 and ("No answer yet: " .. table.concat(wait, ", ")) or "Everyone with XNRT has answered.")
+	S.waitNames = nil
+	if X.LootIsOpen(it) then
+		local _, wait = answersOf(v, S.have)
+		for i, n in ipairs(wait) do wait[i] = who(n) end
+		S.waitNames = wait
+		local text = table.concat(wait, ", ", 1, math.min(#wait, WAIT_NAMES))
+		if #wait > WAIT_NAMES then text = text .. " |cffffffff+" .. (#wait - WAIT_NAMES) .. " more|r" end
+		-- just joined or reloaded: who has XNRT is not known yet
+		local settled = not X.PeersSettled or X.PeersSettled()
+		S.waiting:SetText(#wait > 0 and ("No answer yet: " .. text) or settled and "Everyone with XNRT has answered."
+			or "Still finding out who has XNRT...")
 	else
 		S.waiting:SetText("")
 	end
@@ -383,6 +437,7 @@ local ROW_H = 64
 local TOP_Y = -30 -- the default spot: top middle, this far below the top of the screen
 local GUARD = 0.5
 local popup
+local notes = {} -- [u] = the text typed for that item: it belongs to the item, not to the row
 local guardGen = 0 -- each guard gets a number; only the newest one's timer gives the buttons back
 
 -- the answer buttons of every row and "Pass all" on or off; Other also needs a text
@@ -508,12 +563,17 @@ local function popupRow(i)
 	row.other:SetEnabled(false)
 	K.Tooltip(row.other, "Other", "Type something into the box first (for example \"pvp\").")
 	-- Other stays greyed out until something is typed
-	row.text:SetScript("OnTextChanged", function(self) row.other:SetEnabled(not popup.guard and X.Trim(self:GetText() or "") ~= "") end)
+	row.text:SetScript("OnTextChanged", function(self)
+		if row.u then notes[row.u] = self:GetText() end
+		row.other:SetEnabled(not popup.guard and X.Trim(self:GetText() or "") ~= "")
+	end)
 	row.text:SetScript("OnEnterPressed", function(self)
 		self:ClearFocus()
-		-- a key, not a click: no guard (the box empties when its row gets another item)
+		-- a key, not a click: no guard (text and cursor stay with their item when the rows move)
 		if row.u and X.Trim(self:GetText() or "") ~= "" then X.Answer(row.u, "other", self:GetText()) end
 	end)
+	-- (hooks OnTextChanged: after the SetScript above)
+	if K.Hint then K.Hint(row.text, "note, e.g. pvp") end
 	return row
 end
 local function buildPopup()
@@ -584,16 +644,26 @@ local function refreshPopup()
 	-- items that were assigned or answered meanwhile go away
 	for i = #queue, 1, -1 do
 		local it = X.lootSession[queue[i]]
-		if not it or it.w then table.remove(queue, i) end
+		if not X.LootIsOpen(it) then table.remove(queue, i) end
 	end
+	for u in pairs(notes) do if not X.Contains(queue, u) then notes[u] = nil end end
 	if #queue == 0 then
-		if popup then endAsk() popup:Hide() end
+		if popup then
+			endAsk()
+			for _, row in ipairs(popup.rows) do if row.text:HasFocus() then row.text:ClearFocus() end end
+			popup:Hide()
+		end
 		return
 	end
 	if not popup then buildPopup() end
 	-- just shown, or a row shows another item (or a row came or went): guard the buttons
 	local changed = not popup:IsShown()
 	local shown = math.min(#queue, MAX_ROWS)
+	-- the item being typed for, and where in its text the cursor is
+	local typing, cursor
+	for _, row in ipairs(popup.rows) do
+		if row:IsShown() and row.u and row.text:HasFocus() then typing, cursor = row.u, row.text:GetCursorPosition() end
+	end
 	for i = 1, MAX_ROWS do
 		local u = queue[i]
 		local row = popup.rows[i]
@@ -602,8 +672,13 @@ local function refreshPopup()
 		if u then
 			if not row then row = popupRow(i) popup.rows[i] = row end
 			local it = X.lootSession[u]
-			if row.u ~= u then row.text:SetText("") row.other:SetEnabled(false) end
-			row.u, row.link = u, it.l
+			if row.u ~= u then
+				if row.text:HasFocus() then row.text:ClearFocus() end
+				row.u = u
+				row.text:SetText(notes[u] or "")
+				row.other:SetEnabled(not popup.guard and X.Trim(notes[u] or "") ~= "")
+			end
+			row.link = it.l or it.i
 			row.tex:SetTexture(iconOf(it.i))
 			row.name:SetText(nameOf({name = it.n, id = it.i, q = it.q, test = it.test}))
 			local mine = it.a and it.a[X.Me()]
@@ -611,7 +686,14 @@ local function refreshPopup()
 			row:Show()
 		elseif row then
 			row.u = nil
+			if row.text:HasFocus() then row.text:ClearFocus() end
 			row:Hide()
+		end
+	end
+	for _, row in ipairs(popup.rows) do
+		if typing and row.u == typing and not row.text:HasFocus() then
+			row.text:SetFocus()
+			if cursor then row.text:SetCursorPosition(cursor) end
 		end
 	end
 	local more = #queue - shown

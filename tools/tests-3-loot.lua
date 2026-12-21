@@ -115,15 +115,17 @@ T.scene("loot: give out reaches everyone with XNRT, answers are seen by all, Oth
 end)
 
 T.scene("loot: only the raid leader (or an allowed assist) gives out and assigns; the winner goes into every running log", function()
-	local ps = group({"Cat Fox:HUNTER"})
-	local xn, ann, bob, cat = ps[1], ps[2], ps[3], ps[4]
+	local ps = group({"Cat Fox:HUNTER", "Dan Cole:SHAMAN"})
+	local xn, ann, bob, cat, dan = ps[1], ps[2], ps[3], ps[4], ps[5]
 	local X = A(xn)
 	X.StartLog()
 	A(ann).StartLog()
-	T.loot("Xn Xn", 30000)
-	W.advance(2)
-	-- Cat starts logging after the drop: her log does not have it
 	A(cat).StartLog()
+	T.loot("Xn Xn", 30000)
+	A(cat).ActiveLog().loot = {}
+	W.advance(2)
+	-- Cat started logging before the drop but was out of sight of it; Dan starts only after it
+	A(dan).StartLog()
 	local e = X.ActiveLog().loot[1]
 	-- a raider cannot give out
 	T.check("Bob cannot give out", A(bob).GiveOut({item = 30002, name = "Ashen Greatsword", q = 4}), false)
@@ -151,6 +153,7 @@ T.scene("loot: only the raid leader (or an allowed assist) gives out and assigns
 	local catEntry = A(cat).FindLoot(A(cat).ActiveLog(), u)
 	T.ok("Cat's log got the entry", catEntry ~= nil)
 	T.check("winner in Cat's log", catEntry and catEntry.winner, "Bob Ray")
+	T.check("dropped before Dan's log started: not in it", #A(dan).ActiveLog().loot, 0)
 	T.check("Bob (no log) knows the winner", A(bob).lootSession[u].w, "Bob Ray")
 	for _, p in ipairs(ps) do T.check(p.short .. "'s popup closed", #rows(p), 0) end
 	-- no more answers after the assign
