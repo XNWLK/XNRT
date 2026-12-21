@@ -191,8 +191,9 @@ end
 -- the boss killed last (within 30 minutes): loot after it counts for it, else "Trash"
 function X.LootBoss(log, t)
 	local last
-	for _, b in ipairs(log and log.bosses or {}) do if b.killed and (not last or b.killed > last.killed) then last = b end end
-	if last and (t or X.Now()) - last.killed < 30 * 60 then return last.name end
+	t = t or X.Now()
+	for _, b in ipairs(log and log.bosses or {}) do if b.killed and b.killed <= t and (not last or b.killed > last.killed) then last = b end end
+	if last and t - last.killed < 30 * 60 then return last.name end
 	return "Trash"
 end
 
@@ -358,9 +359,10 @@ function X.FindLoot(log, u)
 	for _, e in ipairs(log.loot or {}) do if e.u == u then return e end end
 	return nil
 end
--- who has the item now: the player it was assigned to, else who looted it
+-- who has the item now: the player it was assigned to, else who looted it; nil when it went to nobody (disenchant / bank)
 function X.LootOwner(entry)
-	return entry and (entry.winner or entry.who) or nil
+	if not entry or entry.nobody then return nil end
+	return entry.winner or entry.who
 end
 
 X.On("CHAT_MSG_LOOT", function(text)
@@ -375,7 +377,10 @@ X.On("CHAT_MSG_LOOT", function(text)
 	-- with a count ("[Item]x2") is that many entries, so each copy can be given out, assigned, traded or removed alone
 	local now = X.Now()
 	for _ = 1, math.max(1, math.min(count or 1, MAX_COPIES)) do
-		X.AddLoot(log, {item = id, name = name, q = q, link = link, who = who, t = now})
+		-- (an item added by hand before it was looted has its entry already)
+		if not X.LootLine(log, id, name, link, who) then
+			X.AddLoot(log, {item = id, name = name, q = q, link = link, who = who, t = now})
+		end
 	end
 end)
 
