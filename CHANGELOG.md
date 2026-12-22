@@ -32,7 +32,7 @@
 - Greyed-out buttons say why, the picked row in a list is easy to read, long menus stay on the screen, and questions have buttons instead of "type yes".
 
 **Account sync**
-- About ten times faster (with 60 logs it took more than five minutes, now about half a minute).
+- About ten times faster (with 60 logs it took more than four minutes, now about half a minute).
 - It looks again right before writing: if the game was started or a file changed meanwhile, it starts over. If one file cannot be written, no account changes.
 - A team name that was removed or renamed on one account stays gone on the others.
 
