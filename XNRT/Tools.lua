@@ -66,11 +66,29 @@ X.commHandlers.BR = function(msg, sender)
 end
 
 -- [[ export ]] plain text for Discord / spreadsheets
-local function pad(s, n)
-	s = tostring(s or "")
-	if #s >= n then return s:sub(1, n) end
-	return s .. string.rep(" ", n - #s)
+-- letters, not bytes: "Ï" is one
+local function letters(s)
+	local n = 0
+	for i = 1, #s do
+		local b = s:byte(i)
+		if b < 128 or b > 191 then n = n + 1 end
+	end
+	return n
 end
+-- rows of cells as lines of text, every column as wide as its longest entry
+local function columns(rows)
+	local wide, out = {}, {}
+	for _, r in ipairs(rows) do
+		for c = 1, #r do wide[c] = math.max(wide[c] or 0, letters(r[c])) end
+	end
+	for _, r in ipairs(rows) do
+		local line = {}
+		for c = 1, #r do line[c] = r[c] .. (" "):rep(wide[c] - letters(r[c])) end
+		out[#out + 1] = (table.concat(line, "  "):gsub("%s+$", ""))
+	end
+	return out
+end
+local function addAll(lines, more) for _, l in ipairs(more) do lines[#lines + 1] = l end end
 local function strip(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 -- a spreadsheet cell: quoted when it holds a comma or a quote
 local function cell(s)
@@ -78,13 +96,12 @@ local function cell(s)
 	if s:find('[,"]') then return '"' .. s:gsub('"', '""') .. '"' end
 	return s
 end
-local ANSWERS = {bis = "BiS", upgrade = "Upgrade", offspec = "Offspec", other = "Other", pass = "Pass"}
 -- what the player who has the item answered for it ("BiS", "Other: pvp"), or ""
 local function answerOf(e)
 	local owner = X.LootOwner(e)
 	local a = owner and type(e.answers) == "table" and e.answers[owner]
 	if type(a) ~= "table" then return "" end
-	local word = ANSWERS[a.c] or ""
+	local word = X.CHOICE_NAMES[a.c] or ""
 	if a.c == "other" and a.x and a.x ~= "" then word = word .. ": " .. a.x end
 	return word
 end
@@ -119,7 +136,7 @@ function X.ExportLog(log, format)
 				(b.killed and (" killed " .. date("%H:%M", b.killed) .. " in " .. X.Clock(b.dur)) or " not killed"), b.name, "", "")
 		end
 		for _, e in ipairs(log.loot or {}) do
-			if not e.test then row("loot", date("%Y-%m-%d %H:%M", e.t or 0), log.zone or "", log.team or "", e.name or ("item " .. tostring(e.item)), "", e.boss or "", X.Short(X.LootOwner(e)), answerOf(e)) end
+			if not e.test then row("loot", date("%Y-%m-%d %H:%M", e.t or 0), log.zone or "", log.team or "", e.name or ("item " .. tostring(e.item)), "", e.boss or "", X.LootOwnerText(e), answerOf(e)) end
 		end
 		for _, n in ipairs(playersOf(log)) do
 			local a = log.att[n]
@@ -131,35 +148,36 @@ function X.ExportLog(log, format)
 	lines[#lines + 1] = "Started " .. date("%H:%M", log.started or 0) .. (log.stopped and (", stopped " .. date("%H:%M", log.stopped)) or ", still running") ..
 		" | Duration: " .. X.Clock(X.LogDuration(log)) .. " | Bosses killed: " .. killsOf(log)
 	lines[#lines + 1] = "```"
+	local rows = {}
 	for _, b in ipairs(log.bosses or {}) do
-		lines[#lines + 1] = pad(b.name, 26) .. pad(b.killed and ("killed " .. date("%H:%M", b.killed)) or "not killed", 16) ..
-			pad(b.dur and X.Clock(b.dur) or "", 9) .. (b.pulls or 0) .. " pulls" .. ((b.wipes or 0) > 0 and (", " .. b.wipes .. " wipes") or "")
+		rows[#rows + 1] = {b.name or "?", b.killed and ("killed " .. date("%H:%M", b.killed)) or "not killed", b.dur and X.Clock(b.dur) or "",
+			(b.pulls or 0) .. " pulls" .. ((b.wipes or 0) > 0 and (", " .. b.wipes .. " wipes") or "")}
 	end
+	addAll(lines, columns(rows))
 	lines[#lines + 1] = ""
 	lines[#lines + 1] = "Loot:"
-	local any = false
+	rows = {}
 	for _, e in ipairs(log.loot or {}) do
-		if not e.test then
-			any = true
-			local ans = answerOf(e)
-			lines[#lines + 1] = pad(X.Short(X.LootOwner(e)), 18) .. pad(e.name or ("item " .. tostring(e.item)), 34) .. pad(e.boss or "", 22) .. ans
-		end
+		if not e.test then rows[#rows + 1] = {X.LootOwnerText(e), e.name or ("item " .. tostring(e.item)), e.boss or "", answerOf(e)} end
 	end
-	if not any then lines[#lines + 1] = "(none)" end
+	if #rows == 0 then lines[#lines + 1] = "(none)" end
+	addAll(lines, columns(rows))
 	lines[#lines + 1] = ""
 	local names = playersOf(log)
 	lines[#lines + 1] = "Attendance (" .. #names .. " players, minutes present, boss kills there for):"
+	rows = {}
 	for _, n in ipairs(names) do
 		local a = log.att[n]
-		lines[#lines + 1] = pad(X.Short(n), 18) .. pad((a.m or 0) .. " min", 9) .. (a.k or 0) .. "/" .. (log.kills or 0) .. " kills"
+		rows[#rows + 1] = {X.Short(n), (a.m or 0) .. " min", (a.k or 0) .. "/" .. (log.kills or 0) .. " kills"}
 	end
+	addAll(lines, columns(rows))
 	lines[#lines + 1] = "```"
 	return strip(table.concat(lines, "\n"))
 end
 
 -- attendance of everyone in the logs of a team (nil = every log)
 function X.ExportAttendance(team, format)
-	local lines = {}
+	local lines, rows = {}, {}
 	if format == "csv" then lines[1] = "player,raids attended,raids,percent,minutes,boss kills present,boss kills" end
 	for _, name in ipairs(X.HistoryPlayers(team)) do
 		local attended, raids, present, kills, minutes = X.Attendance(team, name)
@@ -167,35 +185,65 @@ function X.ExportAttendance(team, format)
 		if format == "csv" then
 			lines[#lines + 1] = table.concat({cell(X.Short(name)), attended, raids, pct, minutes, present, kills}, ",")
 		else
-			lines[#lines + 1] = pad(X.Short(name), 18) .. pad(attended .. "/" .. raids, 7) .. pad(pct .. "%", 6) .. pad(minutes .. " min", 10) .. present .. "/" .. kills .. " kills"
+			rows[#rows + 1] = {X.Short(name), attended .. "/" .. raids, pct .. "%", minutes .. " min", present .. "/" .. kills .. " kills"}
 		end
 	end
 	if format ~= "csv" then
-		table.insert(lines, 1, "```")
-		table.insert(lines, 1, "**Attendance" .. (team and (" - " .. team) or "") .. "** (raids, minutes, boss kills there for)")
+		lines = {"**Attendance" .. (team and (" - " .. team) or "") .. "** (raids, minutes, boss kills there for)", "```"}
+		addAll(lines, columns(rows))
 		lines[#lines + 1] = "```"
 	end
 	return strip(table.concat(lines, "\n"))
 end
 -- every item of the logs of a team (nil = every log), with who has it and what they answered
 function X.ExportLoot(team, format)
-	local lines = {}
+	local lines, rows = {}, {}
 	if format == "csv" then lines[1] = "date,raid,team,player,item,boss,answer"
 	else lines[1] = "**Loot" .. (team and (" - " .. team) or "") .. "**" lines[2] = "```" end
 	for _, log in ipairs(X.Logs(team)) do
 		for _, e in ipairs(log.loot or {}) do
 			if not e.test then
-				local owner = X.Short(X.LootOwner(e))
+				local owner = X.LootOwnerText(e)
 				if format == "csv" then
 					lines[#lines + 1] = table.concat({date("%Y-%m-%d", e.t or 0), cell(log.zone or ""), cell(log.team or ""), cell(owner), cell(e.name or ""), cell(e.boss or ""), cell(answerOf(e))}, ",")
 				else
-					lines[#lines + 1] = pad(date("%m-%d", e.t or 0), 7) .. pad(owner, 18) .. pad(e.name or "", 34) .. pad(e.boss or "", 22) .. answerOf(e)
+					rows[#rows + 1] = {date("%m-%d", e.t or 0), owner, e.name or ("item " .. tostring(e.item)), e.boss or "", answerOf(e)}
 				end
 			end
 		end
 	end
-	if format ~= "csv" then lines[#lines + 1] = "```" end
+	if format ~= "csv" then addAll(lines, columns(rows)) lines[#lines + 1] = "```" end
 	return strip(table.concat(lines, "\n"))
+end
+-- a Discord message holds 2,000 letters: a longer text in parts that each fit, cut between lines (at an empty line when the
+-- part is half full by then); a ``` block goes on in the next part
+local PART = 1950
+function X.TextParts(text)
+	local parts, cur, size, gap = {}, {}, 0, nil
+	local inBlock = false
+	local function close(upto)
+		local rest = {}
+		for i = upto + 1, #cur do rest[#rest + 1] = cur[i] cur[i] = nil end
+		while cur[#cur] == "" do cur[#cur] = nil end
+		while rest[1] == "" do table.remove(rest, 1) end
+		if inBlock then cur[#cur + 1] = "```" table.insert(rest, 1, "```") end
+		parts[#parts + 1] = table.concat(cur, "\n")
+		cur, size, gap = rest, 0, nil
+		for _, l in ipairs(rest) do size = size + letters(l) + 1 end
+	end
+	for line in (text .. "\n"):gmatch("(.-)\n") do
+		local n = letters(line) + 1
+		local ends = inBlock and line == "```" -- (its room is always kept free)
+		if not ends and size + n + 4 > PART and #cur > 1 then close(gap or #cur) end
+		-- (the rest taken over from an empty line on may still be too long with this line)
+		if not ends and size + n + 4 > PART and #cur > 1 then close(#cur) end
+		cur[#cur + 1] = line
+		size = size + n
+		if line == "```" then inBlock = not inBlock end
+		if line == "" and size > PART / 2 then gap = #cur end
+	end
+	if #cur > 0 then parts[#parts + 1] = table.concat(cur, "\n") end
+	return parts
 end
 
 -- [[ raid log codes ]] a whole raid log (with its fight reports) as one line of text: "XNRTLOG1:<check>:<base64>".
@@ -237,7 +285,7 @@ end
 function X.ExportLogCode(log)
 	if type(log) ~= "table" or not log.started then return nil end
 	local copy = X.Copy(log)
-	copy.combatLog = nil
+	copy.combatLog, copy.wantCombat, copy.pull, copy.kept = nil, nil, nil, nil
 	local body = X.Ser({v = 3, log = copy})
 	return "XNRTLOG1:" .. check(body) .. ":" .. b64encode(body)
 end
@@ -270,12 +318,45 @@ local function sameLog(a, b)
 	if a.wcl or b.wcl then return a.wcl == b.wcl end
 	return a.started == b.started and (a.by or "") == (b.by or "")
 end
--- a log of the game and a Warcraft Logs copy of the same night: more than half of the shorter one at the same time
+-- the attempts of two logs of one raid end at the same moments, those of two raids on the same evening (one raid split in
+-- two) do not: true / false, or nil when one of them has no attempts. The game's logs share the server's clock; a
+-- Warcraft Logs report has the clock of the PC that wrote it.
+local function sameFights(a, b)
+	local slack = (a.wcl or b.wcl) and 120 or 5
+	local function ends(log)
+		local out = {}
+		for _, boss in ipairs(log.bosses or {}) do
+			for _, tr in ipairs(type(boss.tries) == "table" and boss.tries or {}) do
+				if type(tr) == "table" and type(tr.e) == "number" then out[#out + 1] = {name = boss.name, id = boss.id, e = tr.e} end
+			end
+		end
+		return out
+	end
+	local ea, eb = ends(a), ends(b)
+	if #ea == 0 or #eb == 0 then return nil end
+	if #eb < #ea then ea, eb = eb, ea end
+	-- only the time both logs ran counts
+	local from, to = math.max(a.started or 0, b.started or 0), math.min(a.stopped or X.Now(), b.stopped or X.Now())
+	local shared, all = 0, 0
+	for _, x in ipairs(ea) do
+		if x.e >= from - slack and x.e <= to + slack then
+			all = all + 1
+			for _, y in ipairs(eb) do
+				if (x.name == y.name or (x.id and x.id == y.id)) and math.abs(x.e - y.e) <= slack then shared = shared + 1 break end
+			end
+		end
+	end
+	return shared > 0 and shared * 2 >= all
+end
+-- two logs of the same night: the attempts say it; without any, a log of the game and a Warcraft Logs copy count as the
+-- same when more than half of the shorter one was at the same time
 local function sameNight(a, b)
-	if (a.wcl ~= nil) == (b.wcl ~= nil) then return false end
 	local s1, e1, s2, e2 = a.started or 0, a.stopped or X.Now(), b.started or 0, b.stopped or X.Now()
 	local both = math.min(e1, e2) - math.max(s1, s2)
-	return both > 0 and both * 2 > math.max(1, math.min(e1 - s1, e2 - s2))
+	if both <= 0 then return false end
+	local fights = sameFights(a, b)
+	if fights ~= nil then return fights end
+	return (a.wcl ~= nil) ~= (b.wcl ~= nil) and both * 2 > math.max(1, math.min(e1 - s1, e2 - s2))
 end
 
 -- returns the log as it is now in my logs, and a problem or a note (nil when it went in as new)
@@ -309,7 +390,7 @@ function X.ImportLogCode(code)
 	if type(log.by) ~= "string" then log.by = nil end
 	if type(log.wcl) ~= "string" or log.wcl == "" then log.wcl = nil end
 	log.kills = tonumber(log.kills) or 0
-	log.combatLog = nil
+	log.combatLog, log.wantCombat, log.pull, log.kept = nil, nil, nil, nil
 	-- a log still running when it was shared ends at its last event here: it never runs on this computer
 	if not log.stopped then log.stopped = lastActivity(log) log.wasRunning = true end
 	log.imported = X.Now()
@@ -332,9 +413,14 @@ function X.ImportLogCode(code)
 	log.id = id
 	XNRTDB.logs[id] = log
 	X.Fire("XNRT_LOG")
-	-- History would count a night twice when the game's log of it is here too: say so, the player picks
+	-- History would count a night twice when another log of it is here too: say so, the player picks
 	for _, mine in pairs(XNRTDB.logs) do
 		if mine ~= log and sameNight(mine, log) then
+			if (mine.wcl ~= nil) == (log.wcl ~= nil) then
+				return log, "raid log added: " .. X.LogTitle(log) .. (log.by and (" (logged by " .. X.Short(log.by) .. ")") or "") ..
+					". It is the same raid as a log you have already (" .. X.LogTitle(mine) .. (mine.by and (", logged by " .. X.Short(mine.by)) or "") ..
+					"): History counts both - delete one of them in the Raid tab"
+			end
 			return log, "raid log added: " .. X.LogTitle(log) .. ". You also have " ..
 				(log.wcl and "a log of this raid from the game" or "this raid from Warcraft Logs") .. " (" .. X.LogTitle(mine) ..
 				"): History counts both - delete one of them in the Raid tab if they are the same raid"

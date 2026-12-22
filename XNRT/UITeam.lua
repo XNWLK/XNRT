@@ -8,6 +8,10 @@ local P               -- the panel
 local view = "raid"   -- "raid" or a layout name
 local selected = nil  -- the first player clicked: {g, i, name}
 local pickedTeam = nil -- the team name picked in the list
+-- the same for Start log (here and in the Raid tab)
+function UI.PickedTeam()
+	return pickedTeam and X.Contains(X.TeamNames(), pickedTeam) and pickedTeam or nil
+end
 
 local function canMove() return IsInRaid() and X.CanLead() end
 
@@ -281,9 +285,9 @@ local function build(panel)
 	P.logInfo = K.Label(P, "", "GameFontHighlightSmall")
 	P.logInfo:SetPoint("TOPLEFT", RX, -18)
 	P.logInfo:SetWidth(RW)
-	P.startBtn = K.Button(P, "Start log", 72, 22, function() X.StartLog() UI.Refresh(true) end)
+	P.startBtn = K.Button(P, "Start log", 72, 22, function() X.StartLog(UI.PickedTeam()) UI.Refresh(true) end)
 	P.startBtn:SetPoint("TOPLEFT", RX, -66)
-	K.Tooltip(P.startBtn, "Start log", "Starts a raid log on this computer: bosses, loot, who was there and how long. Also turns the game's combat log on (for Warcraft Logs). It runs until you press Stop log, even if you leave the raid.")
+	K.Tooltip(P.startBtn, "Start log", "Starts a raid log on this computer: bosses, loot, who was there and how long. Also turns the game's combat log on (for Warcraft Logs). A team picked in the list below gets the log at once. It runs until you press Stop log, even if you leave the raid.")
 	P.stopLogBtn = K.Button(P, "Stop log", 72, 22, function() X.StopLog() UI.Refresh(true) end)
 	P.stopLogBtn:SetPoint("LEFT", P.startBtn, "RIGHT", 4, 0)
 	P.assignBtn = K.Button(P, "Assign log", 80, 22, function()
@@ -304,7 +308,7 @@ local function build(panel)
 	-- right side: team names
 	P.teamTitle = K.Label(P, "Teams", "GameFontNormal")
 	P.teamTitle:SetPoint("TOPLEFT", RX, -100)
-	P.teamHint = K.Label(P, "Pick a team, then press Assign log.", "GameFontDisableSmall")
+	P.teamHint = K.Label(P, "Pick a team, then Start log or Assign log.", "GameFontDisableSmall")
 	P.teamHint:SetPoint("TOPLEFT", RX, -116)
 	P.teamHint:SetWidth(RW)
 	P.teamList = K.List(P, RW, 256, 18, function(row, item)
