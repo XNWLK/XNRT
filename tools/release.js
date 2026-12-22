@@ -24,7 +24,7 @@ const tag = m[1], version = tag.slice(1);
 // ---- the "Sync accounts" download ----
 // The program files, as they lie in the repository (the .cmd runs tools\sync-accounts.js, which runs
 // tools\sync-accounts.lua; its config and backups go to private\ inside the unzipped folder).
-const SYNC_FILES = ['Sync accounts.cmd', 'tools/sync-accounts.js', 'tools/sync-accounts.lua'];
+const SYNC_FILES = ['LICENSE', 'Sync accounts.cmd', 'tools/sync-accounts.js', 'tools/sync-accounts.lua'];
 const SYNC_TOP = 'XNRT-Sync';
 // the Lua runner (fengari) and its dependencies are copied into node_modules\ at the top, where sync-accounts.js
 // looks first; fengari's tests and pictures are left out

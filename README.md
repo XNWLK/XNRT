@@ -77,3 +77,16 @@ deleted log stays deleted.
 - [XNDR](https://www.curseforge.com/wow/addons/xndr) - diminishing returns of your crowd control
 - [Warlock Arcade](https://www.curseforge.com/wow/addons/warlock-arcade) - little Warlock games
 - [Forever Warlocking](https://xnwlk.github.io/ForeverWarlocking/) - practise your rotation in 3D
+
+## License
+
+Copyright (c) 2026 XNWLK. This project is free software under the GNU General Public License, version 3 (GPL-3.0): you may
+use, change and share it, and a version you share must come under the same license, with its source code. The full text
+is in [LICENSE](LICENSE). It comes without any warranty.
+
+The license covers Xn's own work only. The game pictures in `web/` (item icons, raid marks, boss pictures) and the
+game's names belong to Blizzard Entertainment and other owners and are not covered by it. fengari (MIT) and sprintf-js
+(BSD-3-Clause), both packed in `web/fengari.js`, keep their own licenses, which are at the top of that file.
+
+This is a fan project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft and Warcraft are
+trademarks of Blizzard Entertainment, Inc.
