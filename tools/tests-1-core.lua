@@ -9,13 +9,18 @@ end
 function T.ok(title, cond, detail) T.check(title .. (detail and (" (" .. tostring(detail) .. ")") or ""), cond and true or false, true) end
 function T.scene(title, fn)
 	if FILTER ~= "" and not title:find(FILTER, 1, true) then return end
+	SCENES = SCENES + 1
+	if (SCENES - PART) % PARTS ~= 0 then return end
+	PLAYED = PLAYED + 1
 	local before = #W.errors
 	local started = os.clock()
 	local ok, e = xpcall(fn, function(m) return debug.traceback(m, 2) end)
 	T.times = T.times or {}
 	T.times[#T.times + 1] = string.format("%6.1fs  %s", os.clock() - started, title)
 	if not ok then T.fail = T.fail + 1 T.results[#T.results + 1] = "FAIL " .. title .. ": " .. tostring(e) end
+	local walked = os.clock()
 	if HOSTUP then HOSTUP.walk() end
+	T.walked = (T.walked or 0) + os.clock() - walked
 	if #W.errors > before then
 		T.fail = T.fail + 1
 		local lines = {}
@@ -25,7 +30,7 @@ function T.scene(title, fn)
 end
 function T.report()
 	local out = table.concat(T.results, "\n")
-	if os.getenv and os.getenv("XNRT_TIMES") then out = table.concat(T.times or {}, "\n") .. "\n" .. out end
+	if os.getenv and os.getenv("XNRT_TIMES") then out = table.concat(T.times or {}, "\n") .. string.format("\n%6.1fs  counting upvalues\n", T.walked or 0) .. out end
 	return (out ~= "" and out .. "\n" or "") .. (T.fail == 0 and "OK" or "FAIL") .. ": " .. T.pass .. " checks passed, " .. T.fail .. " failed" ..
 		" (" .. W.sent .. " addon messages, " .. (W.bytes or 0) .. " bytes)"
 end
@@ -34,6 +39,7 @@ end
 T.regional = true
 function T.world(list)
 	W.timers, W.players, W.order, W.group, W.encounter, W.npcs, W.meter, W.calendar = {}, {}, {}, nil, nil, nil, nil, nil
+	W.trade, W.far, W.traded = nil, {}, nil -- (a trade left open by the scene before)
 	W.regional = T.regional
 	local ps = {}
 	for i, spec in ipairs(list) do

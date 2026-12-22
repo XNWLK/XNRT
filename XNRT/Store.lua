@@ -19,6 +19,7 @@ local DEFAULTS = {
 	shareLockouts = true,     -- send my characters' raid lockouts to the group
 	combatLog = true,         -- Start log also turns the game's combat log on (Warcraft Logs), Stop log turns it off
 	advancedLog = true,       -- and turns on Advanced Combat Logging for it
+	remindLog = true,         -- one chat line when a raid begins (first pull) and no log is running
 	lootRules = {enabled = false, raidOnly = true, [0] = {act = "leave"}, [1] = {act = "leave"}, [2] = {act = "leave"},
 		[3] = {act = "leave"}, [4] = {act = "leave"}, [5] = {act = "leave"}},
 }
@@ -48,6 +49,7 @@ X.On("ADDON_LOADED", function(name)
 	fillDefaults(db.settings, DEFAULTS)
 	db.logs = db.logs or {}
 	db.teamNames = db.teamNames or {}
+	db.teamNotes = db.teamNotes or {}
 	db.classes = db.classes or {}
 	db.roles = db.roles or {}
 	db.layouts = db.layouts or {}
@@ -172,7 +174,14 @@ function X.SetRole(name, role)
 	X.Fire("XNRT_ROLES")
 end
 
--- [[ team names ]] typed by the player; every name a log uses counts too
+-- [[ team names ]] typed by the player; every name a log uses counts too.
+-- Every change of the list leaves a note, XNRTDB.teamNotes[name] = {t = when, gone = true, to = the new name of a renamed
+-- team} (added: without gone). The account sync (tools/sync-accounts.lua) needs it: the newest note says whether a name
+-- that is on one account only was added there or removed on the other.
+local function teamNote(name, gone, to)
+	XNRTDB.teamNotes = XNRTDB.teamNotes or {}
+	XNRTDB.teamNotes[name] = {t = X.Now(), gone = gone or nil, to = to}
+end
 function X.TeamNames()
 	local set, out = {}, {}
 	for _, n in ipairs(XNRTDB.teamNames) do if not set[n] then set[n] = true out[#out + 1] = n end end
@@ -185,7 +194,10 @@ end
 function X.AddTeamName(name)
 	name = X.Trim(name or "")
 	if name == "" then return nil end
-	if not X.Contains(XNRTDB.teamNames, name) then XNRTDB.teamNames[#XNRTDB.teamNames + 1] = name end
+	local new = not X.Contains(XNRTDB.teamNames, name)
+	if new then XNRTDB.teamNames[#XNRTDB.teamNames + 1] = name end
+	local note = (XNRTDB.teamNotes or {})[name]
+	if new or (note and note.gone) then teamNote(name) end
 	X.Fire("XNRT_TEAMS")
 	return name
 end
@@ -195,6 +207,7 @@ function X.RenameTeam(old, new)
 	if not old or new == "" or old == new then return false end
 	for i, n in ipairs(XNRTDB.teamNames) do if n == old then XNRTDB.teamNames[i] = new end end
 	for _, log in pairs(XNRTDB.logs) do if log.team == old then log.team = new end end
+	teamNote(old, true, new)
 	X.AddTeamName(new)
 	X.Fire("XNRT_LOG")
 	return true
@@ -202,6 +215,7 @@ end
 -- removes the name from the list; logs keep it unless `fromLogs`
 function X.RemoveTeamName(name, fromLogs)
 	for i = #XNRTDB.teamNames, 1, -1 do if XNRTDB.teamNames[i] == name then table.remove(XNRTDB.teamNames, i) end end
+	teamNote(name, true)
 	if fromLogs then
 		for _, log in pairs(XNRTDB.logs) do if log.team == name then log.team = nil end end
 		X.Fire("XNRT_LOG")

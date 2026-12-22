@@ -526,7 +526,15 @@ function W.newPlayer(name, class, opts)
 	-- damage meter: W.meter = {sessions = {{id, name, dur, [type] = {{name, class, total, ps}}}}}
 	env.C_DamageMeter = {
 		IsDamageMeterAvailable = function() return W.meter ~= nil, "" end,
-		GetAvailableCombatSessions = function() local out = {} for _, s in ipairs(W.meter and W.meter.sessions or {}) do out[#out + 1] = {sessionID = s.id, name = s.name, durationSeconds = s.dur} end return out end,
+		-- a session a scene adds before the pull is the coming fight's: it is not in the list until that fight is over
+		GetAvailableCombatSessions = function()
+			local out = {}
+			for _, s in ipairs(W.meter and W.meter.sessions or {}) do
+				if not W.encounter then s.over = true end
+				if s.over then out[#out + 1] = {sessionID = s.id, name = s.name, durationSeconds = s.dur} end
+			end
+			return out
+		end,
 		GetCombatSessionFromID = function(id, kind)
 			if p.combat then return {combatSources = {}, totalAmount = SECRET} end
 			for _, s in ipairs(W.meter and W.meter.sessions or {}) do

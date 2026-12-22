@@ -4,6 +4,7 @@
 // tools folder next to this project.
 //   node tools/test.js            all scenes
 //   node tools/test.js sync       only scenes whose title contains "sync"
+//   node tools/test.js --part=2/4 every fourth scene, from the second on (check-all.js runs all four parts side by side)
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..');
 let FENGARI = path.join(ROOT, '..', 'warlock-sim-addon', 'tools', 'node_modules', 'fengari');
@@ -52,7 +53,10 @@ for (const f of fs.readdirSync(__dirname).filter(f => /^world-.*\.lua$/.test(f))
   run(fs.readFileSync(path.join(__dirname, f), 'utf8'), '@' + f);
 for (const f of files) { setString('__src', fs.readFileSync(path.join(ROOT, 'XNRT', f), 'utf8')); run(`W.source(${JSON.stringify(f)}, __src)`, '=src'); }
 run(`W.addonFiles({${files.map(f => JSON.stringify(f)).join(',')}})`, '=files');
-setString('FILTER', process.argv[2] || '');
+const args = process.argv.slice(2), part = (args.find(a => a.startsWith('--part=')) || '--part=1/1').match(/=(\d+)\/(\d+)$/);
+if (!part || +part[1] < 1 || +part[1] > +part[2]) { console.log('--part needs a number like 2/4'); process.exit(1); }
+setString('FILTER', args.find(a => !a.startsWith('--')) || '');
+run('PART, PARTS, SCENES, PLAYED = ' + part[1] + ', ' + part[2] + ', 0, 0', '=part');
 // a raid log code made by Xn's WCL analyzer page from a made-up Warcraft Logs report (tests-6-wcl.lua); XNRT_WCL_CODE = another file
 const WCL = process.env.XNRT_WCL_CODE || path.join(__dirname, 'fixtures', 'wcl-raid.txt');
 if (fs.existsSync(WCL)) setString('WCL_CODE', fs.readFileSync(WCL, 'utf8').trim());
@@ -67,4 +71,5 @@ run('HOSTUP.walk()', '=walk');
 const ups = Number(run('return HOSTUP.max', '=up')), where = run('return HOSTUP.where', '=up');
 // fengari counts the globals table (_ENV) as one upvalue; the game's Lua does not
 console.log('Most upvalues in one function: ' + ups + ' (limit in the game: 60) at ' + where + (ups > 58 ? '  <-- TOO MANY' : ''));
+console.log('Scenes played: ' + run('return PLAYED .. " of " .. SCENES', '=scenes'));
 process.exit(/FAIL/.test(out) || ups > 58 ? 1 : 0);

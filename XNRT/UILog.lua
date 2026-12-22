@@ -15,12 +15,12 @@ end
 local function grey(s) return "|cff999999" .. s .. "|r" end
 local function white(s) return "|cffffffff" .. s .. "|r" end
 
--- the answer a player gave for an item: BiS / Upgrade / Offspec / Other (+ their text) / Pass
-local ANSWER = {bis = {"BiS", "33ff33"}, upgrade = {"Upgrade", "66ccff"}, offspec = {"Offspec", "ffd100"}, other = {"Other", "cccccc"}, pass = {"Pass", "777777"}}
+-- the answer a player gave for an item: BiS / Upgrade / Offspec / Other (+ their text) / Pass, in the Loot tab's colours
 local function answerText(a)
-	if type(a) ~= "table" or not ANSWER[a.c] then return "" end
-	local w = ANSWER[a.c]
-	return "|cff" .. w[2] .. w[1] .. ((a.c == "other" and a.x and a.x ~= "") and (": " .. a.x) or "") .. "|r"
+	if type(a) ~= "table" then return "" end
+	local text = X.ChoiceText(a.c)
+	if a.c == "other" and a.x and a.x ~= "" then text = text:gsub("|r$", "") .. ": " .. a.x .. "|r" end
+	return text
 end
 local function ownerAnswer(e)
 	local owner = X.LootOwner(e)
@@ -48,8 +48,8 @@ end
 
 -- [[ a small yes / no dialog ]]
 local confirm
--- above the loot popup (DIALOG) too; noText = the other button (default "Cancel")
-local function Confirm(text, okText, onOK, noText)
+-- above the loot popup (DIALOG) too; noText = the other button (default "Cancel"), onNo = what it does (default nothing)
+local function Confirm(text, okText, onOK, noText, onNo)
 	if not confirm then
 		confirm = K.Panel(UIParent, 380, 110, K.colors.bg)
 		confirm:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -60,7 +60,7 @@ local function Confirm(text, okText, onOK, noText)
 		confirm.text:SetWidth(350)
 		confirm.ok = K.Button(confirm, "OK", 130, 22)
 		confirm.ok:SetPoint("BOTTOMRIGHT", -110, 12)
-		confirm.no = K.Button(confirm, "Cancel", 90, 22, function() confirm:Hide() end)
+		confirm.no = K.Button(confirm, "Cancel", 90, 22)
 		confirm.no:SetPoint("BOTTOMRIGHT", -12, 12)
 		tinsert(UISpecialFrames, "XNRTConfirm")
 		_G.XNRTConfirm = confirm
@@ -70,10 +70,41 @@ local function Confirm(text, okText, onOK, noText)
 	confirm.ok:SetText(okText)
 	confirm.no:SetText(noText or "Cancel")
 	confirm.ok:SetScript("OnClick", function() confirm:Hide() onOK() end)
+	confirm.no:SetScript("OnClick", function() confirm:Hide() if onNo then onNo() end end)
 	confirm:Show()
 	return confirm
 end
 UI.Confirm = Confirm
+
+-- a log that was never stopped, hours after its raid (Log.lua)
+X.On("XNRT_LOG_FORGOTTEN", function(log, last, att)
+	local sameDay = date("%d.%m.", last) == date("%d.%m.", log.started or 0)
+	local at = date(sameDay and "%H:%M" or "%a %H:%M", last)
+	local about = {}
+	if log.zone then about[#about + 1] = log.zone end
+	if log.team then about[#about + 1] = log.team end
+	local f = Confirm("Your log from " .. date("%a %d.%m.", log.started or 0) .. " is still running" ..
+		(#about > 0 and (" (" .. table.concat(about, ", ") .. ")") or "") .. ".\nThe raid did something last at " .. at ..
+		". Stopping it there takes out what was logged after that.", "Stop it at " .. at, function()
+		X.StopLogAt(log, last, att)
+		UI.Refresh(true)
+	end, "Keep running", function() X.KeepLog(log) end)
+	f:SetHeight(130)
+end)
+
+-- [[ export text for Discord ]] longer than one message: part by part
+local function showParts(title, text)
+	local parts = X.TextParts(text)
+	local function show(i)
+		if #parts == 1 then K.ShowText(title, text)
+		elseif i == #parts then K.ShowText(title .. ", part " .. i .. " of " .. #parts, parts[i])
+		else
+			K.Ask(title .. ", part " .. i .. " of " .. #parts .. "  |cff999999(Ctrl+C to copy; one Discord message each)|r", parts[i], true,
+				function() show(i + 1) end, "Next part")
+		end
+	end
+	show(1)
+end
 
 -- [[ import a log code ]] (Raid tab and History tab)
 local function importCode()
@@ -105,14 +136,11 @@ local function buildReport(view, w, h)
 	r.back = K.Button(r, "Back", 70, 20, function() r:Hide() end)
 	r.back:SetPoint("TOPRIGHT", -6, -6)
 	r.tabs = {}
-	local x = 8
 	for _, m in ipairs(METRIC_ORDER) do
 		local b = K.Flat(r, 104, 20)
-		b:SetPoint("TOPLEFT", x, -46)
 		b:SetLabel(METRIC_NAMES[m])
 		b:SetScript("OnClick", function() r.metric = m r:Draw() end)
 		r.tabs[m] = b
-		x = x + 108
 	end
 	local lw = w - 16
 	r.list = K.List(r, lw, h - 96, 18, function(row, item)
@@ -123,10 +151,23 @@ local function buildReport(view, w, h)
 	function r:Draw()
 		local rep = self.rep
 		if not rep then return end
-		for m, b in pairs(self.tabs) do b:SetSelected(m == self.metric) end
+		-- avoidable damage: only when the game counted any (its list is empty in many raids)
+		local avoidable = false
+		for _, p in pairs(rep.players or {}) do avoidable = avoidable or (p.av or 0) > 0 end
+		if self.metric == "av" and not avoidable then self.metric = "d" end
+		local x = 8
+		for _, m in ipairs(METRIC_ORDER) do
+			local b = self.tabs[m]
+			b:SetShown(m ~= "av" or avoidable)
+			b:SetSelected(m == self.metric)
+			b:ClearAllPoints()
+			b:SetPoint("TOPLEFT", x, -46)
+			if m ~= "av" or avoidable then x = x + 108 end
+		end
 		local rows = {}
 		for name, p in pairs(rep.players or {}) do
 			local v = p[self.metric]
+			if self.metric == "x" then v = X.DeathsIn(self.log, rep, name) end
 			if v and v > 0 then rows[#rows + 1] = {name = name, c = p.c, v = v, died = p.dt2} end
 		end
 		table.sort(rows, function(a, b) if a.v ~= b.v then return a.v > b.v end return a.name < b.name end)
@@ -148,25 +189,36 @@ local function openReport(view, rep)
 	if type(rep) ~= "table" then return end
 	view.report = view.report or buildReport(view, view.w, view.h)
 	view.report.rep = rep
+	view.report.log = view.log
 	local p = rep.first and rep.players and rep.players[rep.first.name]
+	local dead = {}
+	for _, name in ipairs(X.Keys(rep.players)) do
+		local times = X.DeathsIn(view.log, rep, name)
+		if times > 0 then dead[#dead + 1] = X.IconName(name, rep.players[name].c) .. (times > 1 and (" x" .. times) or "") end
+	end
+	local deaths = #dead > 0 and ("|cffff7777Died:|r " .. table.concat(dead, ", ", 1, math.min(#dead, 5)) ..
+		(#dead > 5 and grey(" and " .. (#dead - 5) .. " more") or ""))
 	view.report.title:SetText((rep.boss or "?") .. "  " .. (rep.kill == false and "|cffff7777wipe|r" or "|cff33ff33kill|r") .. "  " ..
 		grey(X.Clock(rep.dur) .. "  " .. X.Date(rep.t)) ..
-		(rep.first and ("\n|cffff7777Died first:|r " .. X.IconName(rep.first.name, p and p.c) .. " " .. grey("after " .. X.Clock(rep.first.t)))
+		(rep.first and ("\n|cffff7777Died first:|r " .. X.IconName(rep.first.name, p and p.c) .. " " .. grey("after " .. X.Clock(rep.first.t))) or deaths and ("\n" .. deaths)
 			or ("\n" .. grey("Nobody died. From " .. ((view.log and view.log.wcl) and "Warcraft Logs." or "the game's damage meter.")))))
 	view.report:Show()
 	view.report:Draw()
 end
--- every attempt at a boss that has a fight report: pick one
+-- every attempt at a boss: pick one that has a fight report
 local function attemptsMenu(view, anchor, log, boss)
 	local items = {{text = boss.name .. ": every attempt", isTitle = true}}
 	local wipe = 0
-	for _, n in ipairs(boss.reps or {}) do
-		local rep = log.reps and log.reps[n]
-		if type(rep) == "table" then
-			if rep.kill == false then wipe = wipe + 1 end
-			local text = (rep.kill == false and ("|cffff7777Wipe " .. wipe .. "|r") or "|cff33ff33Kill|r") .. "  " .. X.Clock(rep.dur) .. "  " ..
-				grey(date("%H:%M", rep.t or 0) .. (rep.first and ("  died first: " .. X.Short(rep.first.name)) or ""))
-			items[#items + 1] = {text = text, func = function() openReport(view, rep) end}
+	for _, a in ipairs(X.Attempts(log, boss)) do
+		local rep = a.rep
+		if not a.k then wipe = wipe + 1 end
+		local what = a.k and "Kill" or ("Wipe " .. wipe)
+		if rep then
+			items[#items + 1] = {text = (a.k and "|cff33ff33" or "|cffff7777") .. what .. "|r  " .. X.Clock(rep.dur) .. "  " ..
+				grey(date("%H:%M", rep.t or 0) .. (rep.first and ("  died first: " .. X.Short(rep.first.name)) or "")),
+				func = function() openReport(view, rep) end}
+		else
+			items[#items + 1] = {text = what .. "  " .. date("%H:%M", a.e or 0) .. "  no fight report", disabled = true}
 		end
 	end
 	if #items == 1 then items[#items + 1] = {text = "no fight reports (the damage meter had none)", disabled = true} end
@@ -264,7 +316,7 @@ function UI.LogView(parent, w, h)
 		local log = v.log
 		if not log then return end
 		K.Menu(self, {
-			{text = "For Discord", func = function() K.ShowText("Raid log", X.ExportLog(log)) end},
+			{text = "For Discord", func = function() showParts("Raid log", X.ExportLog(log)) end},
 			{text = "As CSV (spreadsheet)", func = function() K.ShowText("Raid log (CSV)", X.ExportLog(log, "csv")) end},
 			{text = "As a code for another XNRT", func = function()
 				local code = X.ExportLogCode(log)
@@ -299,11 +351,11 @@ function UI.LogView(parent, w, h)
 		row:SetCols(item.c1, item.c2, item.c3, item.c4, item.c5, item.c6)
 		local b = item.boss
 		row:SetScript("OnClick", function(self)
-			local reps = b.reps or {}
-			if #reps > 1 then attemptsMenu(v, self, v.log, b) elseif reps[1] then openReport(v, v.log.reps and v.log.reps[reps[1]]) end
+			local tries = X.Attempts(v.log, b)
+			if #tries == 1 and tries[1].rep then openReport(v, tries[1].rep) else attemptsMenu(v, self, v.log, b) end
 		end)
 		K.Tooltip(row, b.name, (b.pulls or 0) .. " pulls, " .. (b.wipes or 0) .. " wipes" ..
-			(b.killed and (", killed at " .. date("%H:%M", b.killed) .. " in " .. X.Clock(b.dur)) or "") ..
+			(b.killed and (", killed at " .. date("%H:%M", b.killed) .. (b.dur and (" in " .. X.Clock(b.dur)) or "")) or "") ..
 			"\n" .. ((b.reps and #b.reps > 0) and ("Click: the fight report" .. (#b.reps > 1 and "s of every attempt" or "")) or "No fight report"))
 	end, cols(bw - 8, {{"Boss", 0.34}, {"Pulls", 0.10, "RIGHT"}, {"Wipes", 0.11, "RIGHT"}, {"Killed", 0.14, "RIGHT"}, {"Time", 0.13, "RIGHT"}, {"Reports", 0.18, "RIGHT"}}))
 	v.bosses:SetPoint("TOPLEFT", 0, listTop)
@@ -328,7 +380,7 @@ function UI.LogView(parent, w, h)
 			elseif e.item and GameTooltip.SetHyperlink then GameTooltip:SetHyperlink("item:" .. e.item)
 			else GameTooltip:AddLine(X.ItemText(e)) end
 			GameTooltip:AddLine(" ")
-			GameTooltip:AddLine("Looted by " .. X.Short(e.who) .. (e.winner and (", given to " .. X.Short(e.winner)) or "") .. (e.manual and " (added by hand)" or ""), 1, 1, 1)
+			GameTooltip:AddLine("Looted by " .. X.Short(e.who or e.looter) .. (e.nobody and (", now: " .. X.NOBODY_TEXT) or e.winner and (", given to " .. X.Short(e.winner)) or "") .. (e.manual and " (added by hand)" or ""), 1, 1, 1)
 			local names = X.Keys(type(e.answers) == "table" and e.answers or {})
 			if #names > 0 then
 				GameTooltip:AddLine("Answers:")
@@ -382,9 +434,9 @@ function UI.LogView(parent, w, h)
 			local owner = X.LootOwner(e)
 			local item = X.ItemIcon(e.item, 14) .. " " .. X.ItemText(e) .. (e.test and (" " .. grey("(test)")) or "")
 			local answer = ownerAnswer(e)
-			if answer == "" and e.out and not e.winner then answer = grey("given out") end
+			if answer == "" and e.out and not e.winner and not e.nobody then answer = grey("given out") end
 			lootItems[#lootItems + 1] = {entry = e, c1 = date("%H:%M", e.t or 0), c2 = item, c3 = grey(e.boss or ""),
-				c4 = owner and X.IconName(owner, classIn(log, owner)) or "?", c5 = answer}
+				c4 = owner and X.IconName(owner, classIn(log, owner)) or e.nobody and grey(X.NOBODY_TEXT) or "?", c5 = answer}
 		end
 		self.lootTitle:SetText("Loot  " .. grey("(" .. lootCount(log) .. " items; who has it now and what they answered)"))
 		self.loot:SetItems(lootItems, "No loot yet (" .. string.lower(X.QUALITY_NAMES[X.S().lootQuality or 4] or "epic") .. " and better is logged).")
@@ -438,6 +490,22 @@ local function buildRaid(panel)
 		K.Menu(self, items)
 	end)
 	K.Tooltip(R.pick, "Raid logs", "Click: pick the running log or any past one, or import a log someone shared.")
+	R.stopBtn = K.Button(R, "Stop log", 80, 22, function() X.StopLog() UI.Refresh(true) end)
+	R.stopBtn:SetPoint("TOPRIGHT", 0, 0)
+	R.startBtn = K.Button(R, "Start log", 80, 22, function()
+		X.StartLog(UI.PickedTeam and UI.PickedTeam())
+		picked = nil
+		UI.Refresh(true)
+	end)
+	R.startBtn:SetPoint("RIGHT", R.stopBtn, "LEFT", -4, 0)
+	K.Tooltip(R.startBtn, "Start log", "Starts a new raid log on this computer, for the team picked in the Team tab (if one is). Also turns the game's combat log on (for Warcraft Logs).")
+	R.goOnBtn = K.Button(R, "Continue this log", 140, 22, function()
+		X.ContinueLog()
+		picked = nil
+		UI.Refresh(true)
+	end)
+	R.goOnBtn:SetPoint("RIGHT", R.startBtn, "LEFT", -4, 0)
+	K.Tooltip(R.goOnBtn, "Continue this log", "Stopped by mistake? The log goes on as if it had never stopped: same team, combat log on again. For your newest log, up to 12 hours after it was stopped.")
 	R.view = UI.LogView(R, UI.W, UI.H - 30)
 	R.view:SetPoint("TOPLEFT", 0, -30)
 	R.view.onDelete = function() picked = nil end
@@ -454,11 +522,14 @@ local function refreshRaid()
 	R.pick:SetShown(shown)
 	R.none:SetShown(not shown)
 	R.importBtn:SetShown(not shown)
+	R.startBtn:SetEnabled(X.ActiveLog() == nil)
+	R.stopBtn:SetEnabled(X.ActiveLog() ~= nil)
+	R.goOnBtn:SetShown(log ~= nil and X.ContinuableLog() == log)
 	if log then
 		local n = #X.Logs()
 		R.pick:SetLabel("Log: " .. logLine(log) .. "  " .. grey("(" .. n .. (n == 1 and " log" or " logs") .. " - click to pick)"))
 	end
-	R.none:SetText("No raid log yet.\n\nPress |cffffd100Start log|r in the Team tab when the raid forms, and |cffffd100Stop log|r at the end. " ..
+	R.none:SetText("No raid log yet.\n\nPress |cffffd100Start log|r (here or in the Team tab) when the raid forms, and |cffffd100Stop log|r at the end. " ..
 		"The log keeps the bosses, the loot and who was there; nobody else needs to log.\n\nSomeone shared a log with you? Import its code:")
 end
 UI.AddTab("raid", "Raid", buildRaid, refreshRaid)
@@ -571,9 +642,9 @@ local function buildHistory(panel)
 		"Raid tab > Export > As a code for another XNRT. Paste that code here and the raid is in your logs too.")
 	Hs.export = K.Button(Hs, "Export", 80, 22, function(self)
 		K.Menu(self, {
-			{text = "Attendance (Discord)", func = function() K.ShowText("Attendance", X.ExportAttendance(teamFilter)) end},
+			{text = "Attendance (Discord)", func = function() showParts("Attendance", X.ExportAttendance(teamFilter)) end},
 			{text = "Attendance (CSV)", func = function() K.ShowText("Attendance", X.ExportAttendance(teamFilter, "csv")) end},
-			{text = "All loot (Discord)", func = function() K.ShowText("Loot", X.ExportLoot(teamFilter)) end},
+			{text = "All loot (Discord)", func = function() showParts("Loot", X.ExportLoot(teamFilter)) end},
 			{text = "All loot (CSV)", func = function() K.ShowText("Loot", X.ExportLoot(teamFilter, "csv")) end},
 		})
 	end)

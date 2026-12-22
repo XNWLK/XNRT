@@ -403,6 +403,8 @@ local function build(panel)
 	setting(st.combat, 0, "The game then writes the file that you upload to Warcraft Logs, until Stop log. A change counts from the next Start log.")
 	st.advanced = K.Check(st, "With the advanced combat log", function(on) X.S().advancedLog = on end)
 	setting(st.advanced, 0, "Turns the game's own Advanced Combat Logging option on too, for more detail on Warcraft Logs. XNRT never turns that option off.")
+	st.remind = K.Check(st, "Remind me to start a log", function(on) X.S().remindLog = on end)
+	setting(st.remind, 0, "Says it in chat when a raid begins and no raid log is running: once per raid, only you see it.")
 end
 
 -- [[ mark order ]] the eight marks: ticked ones are used, in this order; Up / Down move them
@@ -640,6 +642,7 @@ local function drawSettings()
 	st.combat:SetChecked(s.combatLog)
 	st.advanced:SetChecked(s.advancedLog)
 	st.advanced:SetEnabled(s.combatLog)
+	st.remind:SetChecked(s.remindLog)
 	st.advanced.label:SetText((s.combatLog and "" or "|cff888888") .. "With the advanced combat log" .. (s.combatLog and "" or "|r"))
 end
 

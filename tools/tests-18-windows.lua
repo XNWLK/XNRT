@@ -334,6 +334,10 @@ T.scene("buffs: History counts only checks a player was really in", function()
 	X.BuffCheck()
 	T.check("saved: who was checked", (log.prep[2].checked or {})["Ann Lee"], true)
 	T.check("saved: Bob was not", (log.prep[2].checked or {})["Bob Ray"], nil)
+	-- a shared log code keeps it
+	local got = A(ps[4]).ImportLogCode(X.ExportLogCode(log))
+	T.check("in the code: Ann was checked", got and got.prep[2].checked["Ann Lee"], true)
+	T.check("in the code: Bob was not", got and got.prep[2].checked["Bob Ray"], nil)
 	-- a check that reads nobody is not kept
 	T.combat(ps, true)
 	X.BuffCheck()
@@ -374,7 +378,7 @@ T.scene("marking: the button and the sentence name the key", function()
 end)
 
 -- [[ settings ]]
-T.scene("settings page: the four settings without a switch", function()
+T.scene("settings page: the settings without a switch", function()
 	local ps = T.world({"Xn Xn:WARLOCK", "Ann Lee:PRIEST"})
 	W.resetLoot()
 	W.makeGroup(T.names(ps))
@@ -410,6 +414,11 @@ T.scene("settings page: the four settings without a switch", function()
 	tick("Share my raid lockouts")
 	W.advance(5)
 	T.ok("on again: sent at once", Y.LockFor("Xn Xn", "Hyjal Summit") ~= nil)
+	-- the reminder to start a log
+	T.check("reminder on", box("Remind me to start a log"):GetChecked(), true)
+	tick("Remind me to start a log")
+	T.check("reminder off", X.S().remindLog, false)
+	tick("Remind me to start a log")
 	-- the combat log
 	tick("With the advanced combat log")
 	T.check("advanced off", X.S().advancedLog, false)
