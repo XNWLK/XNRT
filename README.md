@@ -18,9 +18,10 @@ Type `/xnrt` in the game.
 
 **Raid log** (kept on your own computer - anyone can log, or not)
 - Every boss pull, wipe and kill, with **fight reports** from the game's own damage meter: damage, healing,
-  interrupts, dispels, avoidable damage taken, deaths, who died first.
-- **Loot** of epic and better, and who got it in the end.
+  interrupts, dispels, damage taken, and who died.
+- **Loot** of epic and better (you can pick a lower rarity), and who got it in the end.
 - **Attendance**: who was there, for how many minutes and boss kills. The raid time from start to stop.
+- Stopped too early? **Continue this log**. Forgot to stop? XNRT asks, and can stop it at the time the raid ended.
 - Share a log with another player as a code, or export it for Discord or a spreadsheet.
 - Raids you did not log: [Xn's WCL Analyzer](https://xnwlk.github.io/WCL/) turns a whole Warcraft Logs report into a
   log code (bosses, wipes, fight reports, attendance; no loot), imported the same way into History.
@@ -29,7 +30,8 @@ Type `/xnrt` in the game.
 - The raid leader presses **Give out** (or **Give out all** for every item at once): everyone
   with XNRT gets a popup with the item and answers **BiS**, **Upgrade**, **Offspec** or **Other** with a note.
   Everyone sees all answers. Tick **Assists can give out and assign** to let the raid's assists do it too.
-- **Assign** gives the item to a player: it goes into the log, and a trade opens with the item put in.
+- **Assign** gives the item to a player: it goes into the log, one line in raid chat says so (can be
+  turned off), and a trade opens with the item put in. Or to **Nobody**: disenchanted, or for the guild bank.
 - **Hide assigned** keeps a long loot list short; **Pass all** in the popup asks first.
 - **Only show loot I can use** (on by default): items your class cannot wear or use (armor type, weapon type,
   tokens and set items for other classes) open no popup - XNRT passes for you with the note "can't use".
@@ -39,7 +41,8 @@ Type `/xnrt` in the game.
   results, and their damage or healing per kill over the weeks.
 
 **Raid tools**
-- Ready check and **buff check** (flask, food, class buffs) - also by itself on every ready check.
+- Ready check and **buff check** (flask, food, class buffs) - also by itself on every ready check. Players who are
+  offline or cannot be read are named as not checked.
 - **Consumables check**: everyone with XNRT counts the items you choose in their bags.
 - Pull timer and break timer (the break shows for everyone with XNRT).
 - **Ground markers**: a small window with the eight markers and clear all, also on keys.
@@ -47,6 +50,8 @@ Type `/xnrt` in the game.
 - **Loot rules** for the master looter: for each rarity - leave it, give it to yourself, or give it to one player.
 - **Lockouts**: who is saved to which raid this week, alts included.
 - **Version check**: who in the raid has XNRT.
+- **Settings**: the lowest loot rarity to log, sharing your lockouts, the combat log with Start log, and a chat line when
+  a raid begins and no log is running.
 
 ## Sharing
 

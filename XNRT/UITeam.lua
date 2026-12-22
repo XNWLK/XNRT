@@ -317,7 +317,7 @@ local function build(panel)
 	-- right side: team names
 	P.teamTitle = K.Label(P, "Teams", "GameFontNormal")
 	P.teamTitle:SetPoint("TOPLEFT", RX, -100)
-	P.teamHint = K.Label(P, "Pick a team, then Start log or Assign log.", "GameFontDisableSmall")
+	P.teamHint = K.Label(P, "Pick one, then Start log or Assign log.", "GameFontDisableSmall")
 	P.teamHint:SetPoint("TOPLEFT", RX, -116)
 	P.teamHint:SetWidth(RW)
 	P.teamList = K.List(P, RW, 256, 18, function(row, item)

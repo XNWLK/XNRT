@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.3.8
+
+**Loot**
+- A loot popup from a raid you left no longer stays open or comes back; it ends when you leave the group.
+- Answers, assignments and trades reach a raid leader who was loading, did a /reload or was in a boss fight at that moment.
+- "Give out all" takes only the loot of this raid that you have, and the button says how many items that is.
+- Assign: new choice "Nobody (disenchant / bank)" for an item no player gets.
+- An item added by hand and looted afterwards is one entry, not two. Items whose name was not loaded get it later.
+- Loot is logged for the boss it dropped from, also when it is assigned later, and never lands in the wrong raid log.
+- A note typed for one item stays with that item. The next trade that waits opens by itself.
+- Fixed: a changed copy of the addon could name itself the winner of another player's item.
+
+**Raid log**
+- "Continue this log" in the Raid tab: for a log that was stopped by mistake, up to 12 hours later. The Raid tab has Start log and Stop log too, and Start log takes the team that is picked in the Team tab.
+- A log that was never stopped: XNRT asks at login or when you join a group, and can stop it at the time the raid ended. A dungeon group or battleground after the raid no longer counts into it.
+- Chat reminders, only you see them: no log is running when a raid begins (can be turned off), and a good moment for a /reload, which saves the log in case the game crashes.
+- Fight reports: everyone who died is shown (the list was always empty), every attempt has its own report (the same fight could be saved several times), and kill times are right after a /reload during the fight. "Avoidable damage" shows only when the game counted any.
+- After a relog the combat log comes back on for a running log also when it was on before Start log.
+- Export for Discord: straight columns, and a long text comes in parts that each fit one message.
+- Importing a log of a raid you logged yourself says so, because History would count both.
+
+**Groups and messages**
+- "Who has XNRT", the break timer and shared lockouts are right after a /reload and for players who join later. Long messages survive a boss fight.
+- The break timer says when the break is over, with a sound, and is still there after a /reload.
+- Splitting works with more than 20 players. A new layout gets a free name, and XNRT asks before it replaces one. You can swap players while a sort is running; `/xnrt sort stop` ends a sort.
+
+**Tools and windows**
+- Buff check: players who are offline or whose buffs cannot be read are named as not checked (they counted as ready before). Spirit is only asked for when somebody in the raid has it. "Post missing buffs" checks again first when the last check is old.
+- New page Tools > Settings: the lowest loot rarity to log, sharing your lockouts, the combat log, and the reminder to start a log.
+- Greyed-out buttons say why, the picked row in a list is easy to read, long menus stay on the screen, and questions have buttons instead of "type yes".
+
+**Account sync**
+- About ten times faster (with 60 logs it took more than five minutes, now about half a minute).
+- It looks again right before writing: if the game was started or a file changed meanwhile, it starts over. If one file cannot be written, no account changes.
+- A team name that was removed or renamed on one account stays gone on the others.
+
 ## v0.3.7
 
 - Loot popup: new tick box in the Loot tab, "Only show loot I can use" (on by default). An item your character cannot use opens no popup: armor types your class cannot wear (cloth for everyone; leather for rogues, druids, hunters, shamans, warriors, paladins; mail for warriors and paladins, hunters and shamans from level 40; plate for warriors and paladins from level 40), weapons your class cannot learn, shields, librams / idols / totems of other classes, and tokens or set items whose tooltip names other classes. XNRT passes on it for you with the note "can't use", so the giver sees why. "My answer" still opens the popup for any item; items the game cannot tell about always show.
