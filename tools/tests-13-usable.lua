@@ -17,6 +17,8 @@ local ITEMS = {
 	[31010] = {name = "Token of the Casters", q = 4, class = 15, sub = 0, loc = "", classes = "|cff8788eeWarlock|r, |cffffffffPriest|r, Druid"},
 	[31011] = {name = "Shield of the Test", q = 4, class = 4, sub = 6, loc = "INVTYPE_SHIELD"},
 	[31012] = {name = "Greataxe of the Test", q = 4, class = 2, sub = 1, loc = "INVTYPE_2HWEAPON"},
+	[31017] = {name = "Hatchet of the Test", q = 4, class = 2, sub = 0, loc = "INVTYPE_WEAPON"},
+	[31018] = {name = "Halberd of the Test", q = 4, class = 2, sub = 6, loc = "INVTYPE_2HWEAPON"},
 	[31013] = {name = "Unseen Token", q = 4, class = 15, sub = 0, loc = "", classes = "Mage", uncached = true},
 	[31014] = {name = "Mage Crown of the Test", q = 4, class = 4, sub = 1, loc = "INVTYPE_HEAD", classes = "Mage"},
 	[31015] = {name = "Totem of the Test", q = 4, class = 4, sub = 9, loc = "INVTYPE_RELIC"},
@@ -65,6 +67,26 @@ local function tick(p, text)
 end
 -- every item given out to p: which opened a popup ("show") and which passed by itself ("pass")
 local function sees(p, us, id) return popped(p, us[id]) and "show" or (answer(p, us[id]) == "pass / can't use" and "pass" or "?") end
+
+T.scene("usable: Forever's weapons - rogues use one-handed axes, druids polearms", function()
+	local function can(class)
+		local ps = T.world({"Xn Xn:" .. class})
+		W.advance(2)
+		local out = {}
+		for i, id in ipairs({31017, 31012, 31018}) do out[i] = tostring(A(ps[1]).CanUseItem(id)) end
+		return table.concat(out, " ")
+	end
+	-- one-handed axe, two-handed axe, polearm
+	T.check("rogue", can("ROGUE"), "true false false")
+	T.check("druid", can("DRUID"), "false false true")
+	T.check("warrior", can("WARRIOR"), "true true true")
+	T.check("paladin", can("PALADIN"), "true true true")
+	T.check("hunter", can("HUNTER"), "true true true")
+	T.check("shaman", can("SHAMAN"), "true true false")
+	T.check("priest", can("PRIEST"), "false false false")
+	T.check("mage", can("MAGE"), "false false false")
+	T.check("warlock", can("WARLOCK"), "false false false")
+end)
 
 T.scene("usable: on by default - a warlock sees only what a warlock can use; the automatic pass reaches everyone", function()
 	local ps = group()

@@ -15,11 +15,11 @@ end
 local function grey(s) return "|cff999999" .. s .. "|r" end
 local function white(s) return "|cffffffff" .. s .. "|r" end
 
--- the answer a player gave for an item: BiS / Upgrade / Offspec / Other (+ their text) / Pass, in the Loot tab's colours
+-- the answer a player gave for an item: BiS / Upgrade / Offspec / Other / Pass (+ their note), in the Loot tab's colours
 local function answerText(a)
 	if type(a) ~= "table" then return "" end
 	local text = X.ChoiceText(a.c)
-	if a.c == "other" and a.x and a.x ~= "" then text = text:gsub("|r$", "") .. ": " .. a.x .. "|r" end
+	if text ~= "" and type(a.x) == "string" and a.x ~= "" then text = text:gsub("|r$", "") .. ": " .. a.x .. "|r" end
 	return text
 end
 local function ownerAnswer(e)

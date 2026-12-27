@@ -28,7 +28,8 @@ Type `/xnrt` in the game.
 
 **Loot**
 - The raid leader presses **Give out** (or **Give out all** for every item at once): everyone
-  with XNRT gets a popup with the item and answers **BiS**, **Upgrade**, **Offspec** or **Other** with a note.
+  with XNRT gets a popup with the item and answers **BiS**, **Upgrade**, **Offspec** or **Other**, with a
+  note if they like.
   Everyone sees all answers. Tick **Assists can give out and assign** to let the raid's assists do it too.
 - **Assign** gives the item to a player: it goes into the log, one line in raid chat says so (can be
   turned off), and a trade opens with the item put in. Or to **Nobody**: disenchanted, or for the guild bank.

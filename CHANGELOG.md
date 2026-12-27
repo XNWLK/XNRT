@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.9
+
+- Loot popup: a note can go along with any answer now, not only Other. Type it into the box, then press BiS, Upgrade, Offspec, Other or X. Everyone sees it in the Loot tab, and it is kept in the raid log and its exports. "My answer" puts your last note back into the box. Enter in the box only ends the typing; it used to answer Other. Players with an older XNRT see the answer without the note.
+- "Only show loot I can use": rogues see one-handed axes and druids see polearms. XNRT passed on both for them by mistake.
+
 ## v0.3.8
 
 **Loot**

@@ -1,5 +1,5 @@
 -- Handing out loot. The raid leader or an assist presses "Give out" on an item: everyone in the group with XNRT gets a
--- popup (also players who do not log) and answers BiS / Upgrade / Offspec / Other (with a text) or closes it (= pass).
+-- popup (also players who do not log) and answers BiS / Upgrade / Offspec (with a note if they like) / Other (with a note) or closes it (= pass).
 -- Every answer goes to the whole group, so everyone sees who wants what. "Assign" gives the item to a player: the
 -- popups close, everyone who logs writes the winner into their running log, and the one who has the item opens a trade
 -- with the winner and puts it in (never accepting it for anyone). No rolls.
@@ -8,8 +8,9 @@
 -- and assign" in the Loot tab (off by default).
 -- Messages (over the group channel, X.Send):
 --   GO {u, i, n, q, l, by, test, ...}    an item is given out (only from someone who may give out loot)
---   AN {u, c, x}                         an answer: c = bis / upgrade / offspec / other / pass, x = the Other text (or
---                                        "can't use" with the automatic pass of "Only show loot I can use")
+--   AN {u, c, x}                         an answer: c = bis / upgrade / offspec / other / pass, x = the note (Other
+--                                        needs one; "can't use" with the automatic pass of "Only show loot I can use";
+--                                        up to 0.3.8 only Other and pass had one, those versions leave the others out)
 --   AN {m = {{u, c, x}, ...}}            my answers once more, for a giver who reloaded
 --   AS {u, w, i, n, q, l, by, test, ...} assigned to player w (only from someone who may give out loot)
 --   LQ {h}                               after a /reload or joining: "what is open?" - each giver answers with theirs;
@@ -563,18 +564,15 @@ function X.GiveOutAll(rows)
 	return n
 end
 
--- Other needs a text; a pass may carry one (the automatic "can't use"); the others never do
+-- every answer may carry a note; Other needs one
 local function validChoice(c, x)
 	if type(c) ~= "string" or not X.CHOICE_NAMES[c] then return nil end
-	if c == "other" or c == "pass" then
-		x = type(x) == "string" and X.Trim(x:gsub("|", "/")):sub(1, MAX_TEXT) or ""
-		if x == "" then
-			if c == "other" then return nil end
-			return c, nil
-		end
-		return c, x
+	x = type(x) == "string" and X.Trim((x:gsub("|", "/"):gsub("%c", " "))):sub(1, MAX_TEXT) or ""
+	if x == "" then
+		if c == "other" then return nil end
+		return c, nil
 	end
-	return c, nil
+	return c, x
 end
 local function setAnswer(it, name, c, x, t)
 	it.a = it.a or {}
@@ -583,7 +581,7 @@ local function setAnswer(it, name, c, x, t)
 	changed()
 end
 
--- my answer: "bis", "upgrade", "offspec", "other" (with a text) or "pass"
+-- my answer: "bis", "upgrade", "offspec", "other" or "pass"; x = my note (Other needs one)
 function X.Answer(u, c, x)
 	local it = X.lootSession[u]
 	if not it or done(it) or not live(it) then return false end

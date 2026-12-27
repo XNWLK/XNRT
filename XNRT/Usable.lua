@@ -58,16 +58,17 @@ local OFFHAND = {
 	[A.libram] = {PALADIN = true}, [A.idol] = {DRUID = true}, [A.totem] = {SHAMAN = true},
 }
 
--- [[ weapons ]] what each class can learn in classic (trainers, plus the shaman talent for two-handed axes and maces):
+-- [[ weapons ]] what each class can learn on Forever (as in classic, but rogues also learn one-handed axes, druids
+-- polearms, and shamans need no talent for two-handed axes and maces; checked 2026-12-27):
 --   warrior  axes, maces, swords (one- and two-handed), polearms, staves, daggers, fist weapons, bows, crossbows, guns, thrown
 --   paladin  axes, maces, swords (one- and two-handed), polearms
 --   hunter   axes, swords (one- and two-handed), polearms, staves, daggers, fist weapons, bows, crossbows, guns, thrown
---   rogue    daggers, fist weapons, one-handed swords and maces, bows, crossbows, guns, thrown
+--   rogue    daggers, fist weapons, one-handed axes, swords and maces, bows, crossbows, guns, thrown
 --   priest   one-handed maces, staves, daggers, wands
 --   shaman   axes, maces (one- and two-handed), staves, daggers, fist weapons
 --   mage     one-handed swords, staves, daggers, wands
 --   warlock  one-handed swords, staves, daggers, wands
---   druid    maces (one- and two-handed), staves, daggers, fist weapons
+--   druid    maces (one- and two-handed), polearms, staves, daggers, fist weapons
 -- Other weapon types (miscellaneous, fishing poles, ...) are for everyone.
 local function set(...)
 	local t = {}
@@ -78,12 +79,12 @@ local WEAPONS = {
 	WARRIOR = set(W.axe1, W.axe2, W.mace1, W.mace2, W.sword1, W.sword2, W.polearm, W.staff, W.dagger, W.fist, W.bow, W.crossbow, W.gun, W.thrown),
 	PALADIN = set(W.axe1, W.axe2, W.mace1, W.mace2, W.sword1, W.sword2, W.polearm),
 	HUNTER = set(W.axe1, W.axe2, W.sword1, W.sword2, W.polearm, W.staff, W.dagger, W.fist, W.bow, W.crossbow, W.gun, W.thrown),
-	ROGUE = set(W.dagger, W.fist, W.sword1, W.mace1, W.bow, W.crossbow, W.gun, W.thrown),
+	ROGUE = set(W.dagger, W.fist, W.axe1, W.sword1, W.mace1, W.bow, W.crossbow, W.gun, W.thrown),
 	PRIEST = set(W.mace1, W.staff, W.dagger, W.wand),
 	SHAMAN = set(W.axe1, W.axe2, W.mace1, W.mace2, W.staff, W.dagger, W.fist),
 	MAGE = set(W.sword1, W.staff, W.dagger, W.wand),
 	WARLOCK = set(W.sword1, W.staff, W.dagger, W.wand),
-	DRUID = set(W.mace1, W.mace2, W.staff, W.dagger, W.fist),
+	DRUID = set(W.mace1, W.mace2, W.polearm, W.staff, W.dagger, W.fist),
 }
 local KNOWN_WEAPONS = set(W.axe1, W.axe2, W.mace1, W.mace2, W.sword1, W.sword2, W.polearm, W.staff, W.dagger, W.fist,
 	W.bow, W.crossbow, W.gun, W.thrown, W.wand)

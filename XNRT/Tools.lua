@@ -158,13 +158,13 @@ local function cell(s)
 	if s:find('[,"]') then return '"' .. s:gsub('"', '""') .. '"' end
 	return s
 end
--- what the player who has the item answered for it ("BiS", "Other: pvp"), or ""
+-- what the player who has the item answered for it ("BiS", "BiS: last piece", "Other: pvp"), or ""
 local function answerOf(e)
 	local owner = X.LootOwner(e)
 	local a = owner and type(e.answers) == "table" and e.answers[owner]
 	if type(a) ~= "table" then return "" end
 	local word = X.CHOICE_NAMES[a.c] or ""
-	if a.c == "other" and a.x and a.x ~= "" then word = word .. ": " .. a.x end
+	if word ~= "" and type(a.x) == "string" and a.x ~= "" then word = word .. ": " .. a.x end
 	return word
 end
 local function killsOf(log)

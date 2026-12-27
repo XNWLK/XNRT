@@ -545,35 +545,39 @@ local function popupRow(i)
 	row.from = K.Label(row, "", "GameFontDisableSmall")
 	row.from:SetPoint("TOPLEFT", 48, -21)
 	row.from:SetWidth(380)
-	local function answer(c, x) if row.u and not popup.guard then X.Answer(row.u, c, x) end end
+	-- the note goes along with whatever is pressed (a function: row.text is made below)
+	local function answer(c) if row.u and not popup.guard then X.Answer(row.u, c, row.text:GetText()) end end
+	local NOTE = "If you typed a note, it goes along with your answer."
 	row.close = K.Button(row, "X", 22, 20, function() answer("pass") end)
 	row.close:SetPoint("TOPRIGHT", -4, -4)
 	K.Tooltip(row.close, "Close", "Closing counts as pass.")
 	row.bis = K.Button(row, "BiS", 50, 20, function() answer("bis") end)
 	row.bis:SetPoint("BOTTOMLEFT", 48, 5)
+	K.Tooltip(row.bis, "BiS", NOTE)
 	row.upgrade = K.Button(row, "Upgrade", 70, 20, function() answer("upgrade") end)
 	row.upgrade:SetPoint("LEFT", row.bis, "RIGHT", 4, 0)
+	K.Tooltip(row.upgrade, "Upgrade", NOTE)
 	row.offspec = K.Button(row, "Offspec", 70, 20, function() answer("offspec") end)
 	row.offspec:SetPoint("LEFT", row.upgrade, "RIGHT", 4, 0)
+	K.Tooltip(row.offspec, "Offspec", NOTE)
 	row.text = K.Edit(row, 116)
 	row.text:SetPoint("LEFT", row.offspec, "RIGHT", 10, 0)
 	row.text:SetMaxLetters(60)
-	row.other = K.Button(row, "Other", 60, 20, function() answer("other", row.text:GetText()) end)
+	row.other = K.Button(row, "Other", 60, 20, function() answer("other") end)
 	row.other:SetPoint("LEFT", row.text, "RIGHT", 4, 0)
 	row.other:SetEnabled(false)
-	K.Tooltip(row.other, "Other", "Type something into the box first (for example \"pvp\").")
+	K.Tooltip(row.other, "Other", "For anything else: type a note into the box first (for example \"pvp\").")
 	-- Other stays greyed out until something is typed
 	row.text:SetScript("OnTextChanged", function(self)
 		if row.u then notes[row.u] = self:GetText() end
 		row.other:SetEnabled(not popup.guard and X.Trim(self:GetText() or "") ~= "")
 	end)
 	row.text:SetScript("OnEnterPressed", function(self)
+		-- only ends the typing: the note goes with the button pressed next
 		self:ClearFocus()
-		-- a key, not a click: no guard (text and cursor stay with their item when the rows move)
-		if row.u and X.Trim(self:GetText() or "") ~= "" then X.Answer(row.u, "other", self:GetText()) end
 	end)
 	-- (hooks OnTextChanged: after the SetScript above)
-	if K.Hint then K.Hint(row.text, "note, e.g. pvp") end
+	if K.Hint then K.Hint(row.text, "note, if you like") end
 	return row
 end
 local function buildPopup()
@@ -650,7 +654,10 @@ local function refreshPopup()
 	if #queue == 0 then
 		if popup then
 			endAsk()
-			for _, row in ipairs(popup.rows) do if row.text:HasFocus() then row.text:ClearFocus() end end
+			for _, row in ipairs(popup.rows) do
+				row.u = nil -- (the next popup fills the row anew, its note too)
+				if row.text:HasFocus() then row.text:ClearFocus() end
+			end
 			popup:Hide()
 		end
 		return
@@ -675,8 +682,11 @@ local function refreshPopup()
 			if row.u ~= u then
 				if row.text:HasFocus() then row.text:ClearFocus() end
 				row.u = u
-				row.text:SetText(notes[u] or "")
-				row.other:SetEnabled(not popup.guard and X.Trim(notes[u] or "") ~= "")
+				-- changing my answer: the note I gave before is in the box again
+				local old = it.a and it.a[X.Me()]
+				local note = notes[u] or (old and old.c ~= "pass" and old.x) or ""
+				row.text:SetText(note)
+				row.other:SetEnabled(not popup.guard and X.Trim(note) ~= "")
 			end
 			row.link = it.l or it.i
 			row.tex:SetTexture(iconOf(it.i))
